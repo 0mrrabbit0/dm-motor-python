@@ -228,14 +228,14 @@ class GripperController:
                     last_check_time = now
 
         # Find both limits
-        print("\n[1/2] Finding limit A (-tau)...")
+        print("\n[1/3] Finding limit A (-tau)...")
         angle_neg = _drive_until_stall(-calib_tau, "Limit A")
 
         for _ in range(50):
             self._dev.control_mit(self._can_id, kp=0, kd=1.0, q=0, dq=0, tau=0)
             time.sleep(0.01)
 
-        print("[2/2] Finding limit B (+tau)...")
+        print("[2/3] Finding limit B (+tau)...")
         angle_pos = _drive_until_stall(+calib_tau, "Limit B")
 
         for _ in range(50):
@@ -254,22 +254,27 @@ class GripperController:
         print("\n  Gripper is now at Limit B (the +tau end).")
         answer = input(">> Is the gripper currently OPEN or CLOSED? (o/c): ").strip().lower()
         if answer.startswith("o"):
-            self._angle_open, self._angle_close = angle_pos, angle_neg
+            angle_open = angle_pos
+            close_tau = -abs(calib_tau)
         else:
-            self._angle_open, self._angle_close = angle_neg, angle_pos
+            angle_open = angle_neg
+            close_tau = abs(calib_tau)
 
-        # Set zero at closed position so angles are repeatable across reboots
-        # Re-enable to send set_zero command
+        # Re-seek the mechanical closed stop before setting zero.  Limit B may
+        # be the open end, and a fixed-duration position move does not
+        # guarantee that a full-stroke gripper reaches the opposite end.
         for _ in range(5):
             self._dev.enable(self._can_id)
             time.sleep(0.005)
+        self._enabled = True
         time.sleep(0.1)
-        # Move to closed position briefly to set zero there
-        for _ in range(100):
-            self._dev.control_mit(
-                self._can_id, kp=5, kd=2, q=self._angle_close, dq=0, tau=0)
-            time.sleep(0.005)
-        time.sleep(0.3)
+
+        print("[3/3] Confirming closed limit before setting zero...")
+        angle_close = _drive_until_stall(close_tau, "Closed limit")
+        travel = angle_open - angle_close
+
+        # The last stall-seek command continues applying a small closing
+        # torque, keeping the jaws on the mechanical stop while zero is saved.
         self._dev.set_zero(self._can_id)
         time.sleep(0.1)
         # Persist zero to motor flash — survives power cycles
@@ -281,7 +286,6 @@ class GripperController:
         self._enabled = False
 
         # Recalculate angles relative to new zero (closed = 0)
-        travel = self._angle_open - self._angle_close
         self._angle_close = 0.0
         self._angle_open = travel
 
