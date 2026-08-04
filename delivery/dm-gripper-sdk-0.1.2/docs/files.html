@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DM Gripper SDK APIs: File List</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body data-page="files">
+  <div id="site-header"></div>
+  <div class="page-title"><h1>File List</h1><div class="page-jumps"><a href="#package-data">Package Data</a></div></div>
+
+  <main class="contents" id="doc-content">
+    <p>以下是二进制 SDK 对外提供的逻辑模块、数据文件和交付文件。</p>
+    <table class="directory-table">
+      <tbody>
+        <tr><td class="directory-icon"><span class="kind-badge">F</span></td><td class="directory-name"><a href="namespaces.html#dm-gripper">dm_gripper/__init__.py</a></td><td>导出 <code>Gripper</code> 和 <code>__version__</code></td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">F</span></td><td class="directory-name"><a href="classdm__gripper_1_1Gripper.html">dm_gripper/gripper.*.so</a></td><td>编译后的高层夹爪 API</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">F</span></td><td class="directory-name">dm_motor/sdk.*.so</td><td>编译后的 USB-CANFD 与电机协议后端</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">F</span></td><td class="directory-name">dm_motor/gripper.*.so</td><td>编译后的轨迹与混合控制器</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">F</span></td><td class="directory-name">dm_motor/lugre.*.so</td><td>编译后的摩擦补偿模型</td></tr>
+        <tr id="calibration"><td class="directory-icon"><span class="kind-badge">D</span></td><td class="directory-name"><a href="#calibration-details">dm_gripper/calibration.json</a></td><td>指定夹爪的机械标定</td></tr>
+        <tr id="friction"><td class="directory-icon"><span class="kind-badge">D</span></td><td class="directory-name"><a href="#friction-details">dm_gripper/friction.json</a></td><td>指定夹爪的 LuGre 摩擦参数</td></tr>
+      </tbody>
+    </table>
+
+    <h2 class="section-header" id="package-data">Package Data</h2>
+    <h3 id="calibration-details">calibration.json</h3>
+    <p>默认由 <a href="classdm__gripper_1_1Gripper.html#constructor">Gripper()</a> 自动加载。当前交付值：</p>
+    <table class="doc-table">
+      <thead><tr><th>Field</th><th>Value</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>angle_close</code></td><td>0.0</td><td>完全闭合角，rad</td></tr>
+        <tr><td><code>angle_open</code></td><td>4.449530785076677</td><td>完全打开角，rad</td></tr>
+        <tr><td><code>stroke_mm</code></td><td>51.0</td><td>夹爪开口行程，mm</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="friction-details">friction.json</h3>
+    <p>可选摩擦模型。文件存在时由构造函数自动加载，用于改善低速控制平顺性。使用方不应在不了解标定流程时手工修改这些参数。</p>
+
+    <h2 class="section-header">Delivery Files</h2>
+    <table class="directory-table">
+      <tbody>
+        <tr><td class="directory-icon"><span class="kind-badge">P</span></td><td class="directory-name">dm-gripper-sdk_0.1.2_amd64.deb</td><td>Ubuntu 22.04 amd64 推荐安装包</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">P</span></td><td class="directory-name">dm_gripper_sdk-0.1.2-cp310-cp310-linux_x86_64.whl</td><td>CPython 3.10 二进制 wheel</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">D</span></td><td class="directory-name">SHA256SUMS</td><td>两个安装包的完整性校验值</td></tr>
+      </tbody>
+    </table>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

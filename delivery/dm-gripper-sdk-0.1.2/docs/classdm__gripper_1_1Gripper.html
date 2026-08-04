@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DM Gripper SDK APIs: dm_gripper.Gripper Class Reference</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body data-page="class">
+  <div id="site-header"></div>
+  <nav class="crumbbar" aria-label="Breadcrumb"><a href="namespaces.html">dm_gripper</a><span>Gripper</span></nav>
+  <div class="page-title">
+    <h1>dm_gripper.Gripper Class Reference</h1>
+    <div class="page-jumps"><a href="#public-members">Public Member Functions</a> | <a href="functions.html">List of all members</a></div>
+  </div>
+
+  <main class="contents" id="doc-content">
+    <p class="brief">用于机器人末端夹爪的位置、限力位置、恒力矩与状态控制接口。<a class="more" href="#detailed-description">More...</a></p>
+    <p class="include-line">from <a href="namespaces.html#dm-gripper">dm_gripper</a> import <a href="#">Gripper</a></p>
+
+    <h2 class="section-header" id="public-members">Public Member Functions</h2>
+    <table class="member-table">
+      <tbody>
+        <tr><td class="member-type"></td><td class="member-name"><a href="#constructor">Gripper</a> (can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True)<span class="member-desc">[Blocking] 打开 USB-CANFD、加载标定并创建夹爪控制器。 <a class="more" href="#constructor">More...</a></span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#set-position">set_position</a> (percent, force_limit=None, speed=1.0)<span class="member-desc">[Non-blocking] 按百分比移动，或以指定最大力矩执行限力位置控制。 <a class="more" href="#set-position">More...</a></span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#set-torque">set_torque</a> (torque)<span class="member-desc">[Non-blocking] 进入恒力矩模式。 <a class="more" href="#set-torque">More...</a></span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#stop">stop</a> ()<span class="member-desc">[Non-blocking] 停止当前命令并保持当前位置。 <a class="more" href="#stop">More...</a></span></td></tr>
+        <tr><td class="member-type">dict</td><td class="member-name"><a href="#get-state">get_state</a> ()<span class="member-desc">[Non-blocking] 获取最近的夹爪状态。 <a class="more" href="#get-state">More...</a></span></td></tr>
+        <tr><td class="member-type">bool</td><td class="member-name"><a href="#wait-until-reached">wait_until_reached</a> (timeout=5.0)<span class="member-desc">[Blocking] 等待位置轨迹完成或超时。 <a class="more" href="#wait-until-reached">More...</a></span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#calibrate">calibrate</a> ()<span class="member-desc">[Blocking, interactive] 寻找机械极限并重新生成标定。 <a class="more" href="#calibrate">More...</a></span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#close">close</a> ()<span class="member-desc">[Blocking] 禁用电机并关闭 USB-CANFD。 <a class="more" href="#close">More...</a></span></td></tr>
+      </tbody>
+    </table>
+
+    <h2 class="section-header">Context Manager Methods</h2>
+    <table class="member-table">
+      <tbody>
+        <tr><td class="member-type">Gripper</td><td class="member-name"><a href="#enter">__enter__</a> ()<span class="member-desc">返回当前实例。</span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#exit">__exit__</a> (*exc)<span class="member-desc">退出 <code>with</code> 时调用 <a href="#close">close()</a>。</span></td></tr>
+      </tbody>
+    </table>
+
+    <h2 class="section-header" id="detailed-description">Detailed Description</h2>
+    <p><code>Gripper</code> 是 SDK 的稳定公开入口。构造函数会枚举 USB VID/PID <code>34b7:6877</code>，在未指定 <code>adapter_sn</code> 时读取第一个适配器的真实序列号，然后以 1 Mbps 仲裁域和 5 Mbps 数据域打开 CAN-FD。</p>
+    <p>默认加载随包提供的标定和摩擦模型。当前交付标定为：闭合角 <code>0.0 rad</code>、全开角 <code>4.449530785 rad</code>、开口行程 <code>51.0 mm</code>。</p>
+    <div class="notice"><strong>推荐用法</strong>使用 <code>with Gripper() as gripper:</code>，确保正常退出与异常路径都会禁用电机并释放 USB 设备。</div>
+    <p>Definition in module <a href="namespaces.html#dm-gripper">dm_gripper</a>.</p>
+
+    <h2 class="section-header">Constructor &amp; Member Function Documentation</h2>
+
+    <article class="memdoc" id="constructor">
+      <table class="memname"><tr><td>dm_gripper.Gripper</td><td class="params">(can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True)</td></tr></table>
+      <div class="memdoc-body">
+        <p>打开适配器、创建控制器、加载标定与摩擦模型，并根据 <code>auto_enable</code> 决定是否使能电机。</p>
+        <div class="parameter-title">Parameters</div>
+        <table class="params-table">
+          <tr><td>can_id</td><td>电机 CAN ID，默认 <code>0x01</code>。</td></tr>
+          <tr><td>mst_id</td><td>电机反馈 ID，默认 <code>0x11</code>。</td></tr>
+          <tr><td>adapter_sn</td><td>USB-CANFD 序列号。<code>None</code> 表示自动枚举并读取真实序列号。</td></tr>
+          <tr><td>calib_path</td><td>自定义标定 JSON 路径；<code>None</code> 使用随包标定。</td></tr>
+          <tr><td>friction_path</td><td>自定义摩擦模型路径；<code>None</code> 使用随包模型。</td></tr>
+          <tr><td>auto_enable</td><td>初始化完成后是否自动使能，默认 <code>True</code>。</td></tr>
+        </table>
+        <div class="parameter-title">Raises</div>
+        <table class="params-table">
+          <tr><td>RuntimeError</td><td>未找到 <code>34b7:6877</code>，或无法读取适配器序列号。</td></tr>
+          <tr><td>FileNotFoundError</td><td>指定的标定文件不存在。</td></tr>
+        </table>
+        <p>Referenced by <a href="examples.html#position-control">01_position_control.py</a>.</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="set-position">
+      <table class="memname"><tr><td>set_position</td><td class="params">(percent, force_limit=None, speed=1.0)</td></tr></table>
+      <div class="memdoc-body">
+        <p>移动到指定开口百分比。<code>force_limit is None</code> 时使用纯位置模式；提供数值时进入限力位置模式。</p>
+        <div class="parameter-title">Parameters</div>
+        <table class="params-table">
+          <tr><td>percent</td><td>开口百分比。<code>0</code> 为完全闭合，<code>100</code> 为完全打开；越界值截断到 0—100。</td></tr>
+          <tr><td>force_limit</td><td>最大力矩，单位 Nm。内部使用绝对值；<code>None</code> 表示纯位置控制。</td></tr>
+          <tr><td>speed</td><td>纯位置模式速度倍率，截断到 0.1—1.0。限力模式目前不使用此参数。</td></tr>
+        </table>
+        <p><span class="return-label">Returns</span> <code>None</code>。方法下发轨迹后立即返回，可调用 <a href="#wait-until-reached">wait_until_reached()</a> 等待到位。</p>
+        <div class="codebox">
+          <div class="codebox-head"><span>Python</span><button class="copy-code" type="button">Copy</button></div>
+          <pre><code>gripper.set_position(80, speed=1.0)
+gripper.set_position(0, force_limit=0.5)</code></pre>
+        </div>
+        <p>Referenced by <a href="examples.html#position-control">01_position_control.py</a> and <a href="examples.html#force-limited">02_force_limited_grip.py</a>.</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="set-torque">
+      <table class="memname"><tr><td>set_torque</td><td class="params">(torque)</td></tr></table>
+      <div class="memdoc-body">
+        <p>进入恒力矩模式。正值表示闭合方向，负值表示打开方向。</p>
+        <div class="parameter-title">Parameters</div>
+        <table class="params-table"><tr><td>torque</td><td>目标力矩，单位 Nm。</td></tr></table>
+        <p><span class="return-label">Returns</span> <code>None</code>。</p>
+        <div class="notice warning"><strong>持续命令</strong>该方法不会自动超时。限制运行时间，并确保 <code>finally</code> 中调用 <a href="#stop">stop()</a>。</div>
+        <p>Referenced by <a href="examples.html#torque-control">04_torque_control.py</a>.</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="stop">
+      <table class="memname"><tr><td>stop</td><td class="params">()</td></tr></table>
+      <div class="memdoc-body">
+        <p>结束当前命令，并把当前位置设为新的保持目标。电机保持使能。</p>
+        <p><span class="return-label">Returns</span> <code>None</code>。</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="get-state">
+      <table class="memname"><tr><td>get_state</td><td class="params">() -&gt; dict</td></tr></table>
+      <div class="memdoc-body">
+        <p>返回最近的夹爪反馈状态。</p>
+        <div class="parameter-title">Return fields</div>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>position</code></td><td>float | None</td><td>开口百分比，0—100</td></tr>
+            <tr><td><code>torque</code></td><td>float</td><td>当前力矩，Nm</td></tr>
+            <tr><td><code>velocity</code></td><td>float</td><td>当前角速度，rad/s</td></tr>
+            <tr><td><code>mode</code></td><td>str</td><td><code>position</code>、<code>torque</code> 或 <code>hybrid</code></td></tr>
+            <tr><td><code>is_moving</code></td><td>bool</td><td>速度绝对值是否大于 0.1 rad/s</td></tr>
+            <tr><td><code>error</code></td><td>int</td><td>电机反馈错误码；1 表示正常使能，0 表示未使能，9 表示欠压</td></tr>
+            <tr><td><code>temperature</code></td><td>int</td><td>MOS 温度，°C</td></tr>
+          </tbody>
+        </table>
+        <p>Referenced by <a href="examples.html#monitor-state">03_monitor_state.py</a>.</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="wait-until-reached">
+      <table class="memname"><tr><td>wait_until_reached</td><td class="params">(timeout=5.0) -&gt; bool</td></tr></table>
+      <div class="memdoc-body">
+        <p>阻塞等待轨迹完成且角速度绝对值低于 <code>0.1 rad/s</code>。</p>
+        <div class="parameter-title">Parameters</div>
+        <table class="params-table"><tr><td>timeout</td><td>最长等待时间，单位秒，默认 5.0。</td></tr></table>
+        <p><span class="return-label">Returns</span> 按时到位返回 <code>True</code>，超时返回 <code>False</code>。</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="calibrate">
+      <table class="memname"><tr><td>calibrate</td><td class="params">()</td></tr></table>
+      <div class="memdoc-body">
+        <p>交互式寻找机械极限并设置零点。标定结果写入 SDK 标定文件和项目根目录标定文件。</p>
+        <div class="notice warning"><strong>维护操作</strong>交付版本已经内置目标夹爪标定。只有机械结构、安装方向或零点变化时才执行；操作前必须清空夹爪工作区。</div>
+        <p><span class="return-label">Returns</span> <code>None</code>。</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="close">
+      <table class="memname"><tr><td>close</td><td class="params">()</td></tr></table>
+      <div class="memdoc-body">
+        <p>禁用电机并关闭 USB-CANFD 连接。重复调用是安全的。</p>
+        <p><span class="return-label">Returns</span> <code>None</code>。</p>
+      </div>
+    </article>
+
+    <article class="memdoc" id="enter">
+      <table class="memname"><tr><td>__enter__</td><td class="params">() -&gt; Gripper</td></tr></table>
+      <div class="memdoc-body"><p>返回当前实例，用于 <code>with</code> 上下文。</p></div>
+    </article>
+
+    <article class="memdoc" id="exit">
+      <table class="memname"><tr><td>__exit__</td><td class="params">(*exc)</td></tr></table>
+      <div class="memdoc-body"><p>调用 <a href="#close">close()</a>，禁用电机并释放适配器。</p></div>
+    </article>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

@@ -5,11 +5,13 @@ Uses the usb_class Cython driver (vendor/dm_device_sdk/) for USB-CAN communicati
 Supports MIT, POS_VEL, VEL, and POS_FORCE control modes.
 """
 from enum import IntEnum
+import glob
 import math
 import os
 import platform
 import struct
 import sys
+import sysconfig
 import threading
 import time
 
@@ -22,7 +24,16 @@ def _find_usb_class_dir() -> str:
     machine = platform.machine()
     arch_map = {"x86_64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}
     arch = arch_map.get(machine, machine)
-    return os.path.join(proj_root, "vendor", "dm_device_sdk", "linux", arch)
+    candidates = [
+        # Binary wheel layout used by sdk_build/setup.py.
+        os.path.join(pkg_dir, "_vendor", arch),
+        # Source checkout layout used during development.
+        os.path.join(proj_root, "vendor", "dm_device_sdk", "linux", arch),
+    ]
+    for candidate in candidates:
+        if glob.glob(os.path.join(candidate, "usb_class*.so")):
+            return candidate
+    return candidates[0]
 
 _usb_class_dir = _find_usb_class_dir()
 if _usb_class_dir not in sys.path:
@@ -31,10 +42,66 @@ if _usb_class_dir not in sys.path:
 try:
     from usb_class import usb_class as _UsbClass, can_value_type
 except ImportError as e:
+    extension_suffix = sysconfig.get_config_var("EXT_SUFFIX")
+    candidates = sorted(glob.glob(os.path.join(_usb_class_dir, "usb_class*.so")))
+    if candidates and extension_suffix and not any(
+        candidate.endswith(extension_suffix) for candidate in candidates
+    ):
+        bundled = ", ".join(os.path.basename(candidate) for candidate in candidates)
+        raise ImportError(
+            "The bundled usb_class driver is incompatible with the current "
+            f"Python {platform.python_version()} interpreter. This interpreter "
+            f"requires a module ending in {extension_suffix}, but found: "
+            f"{bundled}. Use CPython 3.10, or provide a usb_class build for "
+            f"Python {sys.version_info.major}.{sys.version_info.minor}."
+        ) from e
     raise ImportError(
-        f"usb_class driver not found in {_usb_class_dir}. "
-        f"Ensure usb_class.cpython-*.so is present. Error: {e}"
+        f"Failed to import the usb_class driver from {_usb_class_dir}. "
+        "Ensure a driver matching this Python version and CPU architecture is "
+        f"present and that all of its shared-library dependencies are installed. "
+        f"Original error: {e}"
     ) from e
+
+
+_DM_USB_VID = 0x34B7
+_DM_USB_PID = 0x6877
+
+
+def _find_dm_adapter_serial() -> str:
+    """Return the serial number of the first connected DM-FDCAN adapter."""
+    import usb.core
+    import usb.util
+
+    devices = list(
+        usb.core.find(
+            find_all=True,
+            idVendor=_DM_USB_VID,
+            idProduct=_DM_USB_PID,
+        )
+        or []
+    )
+    if not devices:
+        raise RuntimeError(
+            "DM-FDCAN adapter not found (expected USB 34b7:6877). "
+            "Check the USB cable and run `lsusb | grep 34b7`."
+        )
+
+    devices.sort(key=lambda dev: (dev.bus or 0, dev.address or 0))
+    read_errors = []
+    for device in devices:
+        try:
+            serial = usb.util.get_string(device, device.iSerialNumber)
+        except Exception as exc:
+            read_errors.append(str(exc))
+            continue
+        if serial:
+            return serial
+
+    detail = f" Last USB error: {read_errors[-1]}" if read_errors else ""
+    raise RuntimeError(
+        "DM-FDCAN adapter was found, but its serial number could not be read. "
+        "Check USB permissions/udev rules." + detail
+    )
 
 
 # ---------- Motor types & limits ----------
@@ -190,12 +257,7 @@ class DmDevice:
             sn: adapter serial number (auto-detect if None)
         """
         if sn is None:
-            from usb_class import dm_device
-            dev = dm_device()
-            found = dev.usb_get_dm_device()
-            if not found:
-                raise RuntimeError("no USB-CANFD device found")
-            sn = found[0] if isinstance(found, (list, tuple)) else found
+            sn = _find_dm_adapter_serial()
 
         self._sn = sn
         self._nom_baud = nom_baud_hz

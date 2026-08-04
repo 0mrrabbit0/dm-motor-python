@@ -55,17 +55,20 @@
 |---|---|---|
 | `libdm_device.so` | 已内置于 `vendor/dm_device_sdk/` | 无需额外操作 |
 | `libusb 1.0` | 系统包管理器 | `sudo apt install libusb-1.0-0-dev` |
-| Python 3.10+ | system 或 conda | — |
+| PyUSB | PyPI | 安装本项目时自动安装 |
+| CPython 3.10 | system 或 conda | `usb_class` 是 CPython 3.10 ABI 的二进制扩展 |
 
-SDK 二进制文件已放在 `vendor/dm_device_sdk/linux/{x86_64,arm64}/`,代码会自动检测平台架构加载对应 `.so`。`libusb` 也会自动从 `LD_LIBRARY_PATH`、conda 环境、系统路径中搜索。
+SDK 二进制文件已放在 `vendor/dm_device_sdk/linux/{x86_64,arm64}/`,代码会自动检测平台架构加载对应 `.so`。当前随仓库提供的 `usb_class.cpython-310-*.so` 只能由 CPython 3.10 加载，Python 3.11 及以上不兼容。`libusb` 也会自动从 `LD_LIBRARY_PATH`、conda 环境、系统路径中搜索。
 
 详细环境配置见 [`docs/troubleshooting.md` 第 7-9 条](docs/troubleshooting.md)。
 
 ### 安装
 
 ```bash
-# 在项目根目录，以可编辑模式安装
-pip install -e .
+# 在项目根目录创建 Python 3.10 环境并以可编辑模式安装
+/usr/bin/python3.10 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
 ```
 
 安装后即可在任意位置 `from dm_motor import DmDevice`。
