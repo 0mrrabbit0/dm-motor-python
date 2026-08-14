@@ -1,7 +1,9 @@
 import unittest
+import time
 from unittest.mock import patch
 
 import dm_motor.sdk as sdk
+import dm_gripper.gripper as gripper_sdk
 
 
 class _FakeUsbClass:
@@ -15,6 +17,29 @@ class _FakeUsbClass:
 
     def close(self):
         pass
+
+
+class _TransientWriteFailure:
+    def __init__(self):
+        self.calls = 0
+
+    def fdcanFrameSend(self, payload, can_id):
+        self.calls += 1
+        if self.calls == 1:
+            raise UnboundLocalError(
+                "local variable 'bytes_written' referenced before assignment"
+            )
+
+
+class _PermanentWriteFailure:
+    def __init__(self):
+        self.calls = 0
+
+    def fdcanFrameSend(self, payload, can_id):
+        self.calls += 1
+        raise UnboundLocalError(
+            "local variable 'bytes_written' referenced before assignment"
+        )
 
 
 class DmDeviceOpenTests(unittest.TestCase):
@@ -49,6 +74,77 @@ class DmDeviceOpenTests(unittest.TestCase):
             [(1_000_000, 5_000_000, "TEST-SN")],
         )
         auto_discovery.assert_not_called()
+
+    def test_vendor_timeout_path_is_retried_once(self):
+        device = sdk.DmDevice()
+        hardware = _TransientWriteFailure()
+        device._hw = hardware
+
+        with patch.object(sdk.time, "sleep"):
+            device.send(0x01, [0] * 8)
+
+        self.assertEqual(hardware.calls, 2)
+        self.assertEqual(device.err_count, 1)
+        self.assertEqual(device.sent_count, 1)
+
+    def test_repeated_vendor_timeout_becomes_communication_error(self):
+        device = sdk.DmDevice()
+        hardware = _PermanentWriteFailure()
+        device._hw = hardware
+
+        with (
+            patch.object(sdk.time, "sleep"),
+            self.assertRaisesRegex(sdk.DmCommunicationError, "after 2 attempt"),
+        ):
+            device.send(0x01, [0] * 8)
+
+        self.assertEqual(hardware.calls, 2)
+        self.assertEqual(device.err_count, 2)
+
+    def test_pyusb_clear_halt_compat_delegates_to_device(self):
+        class UsbDevice:
+            def __init__(self):
+                self.endpoint = None
+
+            def clear_halt(self, endpoint):
+                self.endpoint = endpoint
+
+        usb_device = UsbDevice()
+        sdk._install_pyusb_clear_halt_compat()
+
+        import usb.util
+
+        usb.util.clear_halt(usb_device, 0x02)
+        self.assertEqual(usb_device.endpoint, 0x02)
+
+    def test_feedback_snapshot_records_receive_time(self):
+        class Head:
+            id = 0x11
+
+        class Frame:
+            head = Head()
+            data = bytes([0x10, 0x80, 0x00, 0x80, 0x08, 0x00, 25, 25])
+
+        device = sdk.DmDevice()
+        before = time.monotonic()
+        device._on_rx(Frame())
+        feedback, received_s = device.get_feedback_snapshot(0x11)
+
+        self.assertIsNotNone(feedback)
+        self.assertIsNotNone(received_s)
+        self.assertGreaterEqual(received_s, before)
+
+    def test_source_checkout_prefers_live_gripper_calibration(self):
+        with patch.object(gripper_sdk.os.path, "isfile", return_value=True):
+            selected = gripper_sdk._default_calibration_path()
+
+        self.assertEqual(selected, gripper_sdk._SOURCE_CALIB)
+
+    def test_installed_package_falls_back_to_bundled_calibration(self):
+        with patch.object(gripper_sdk.os.path, "isfile", return_value=False):
+            selected = gripper_sdk._default_calibration_path()
+
+        self.assertEqual(selected, gripper_sdk._BUNDLED_CALIB)
 
 
 if __name__ == "__main__":

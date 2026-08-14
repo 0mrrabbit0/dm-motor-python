@@ -18,6 +18,21 @@ import time
 
 # ---------- Locate and import usb_class driver ----------
 
+def _install_pyusb_clear_halt_compat() -> None:
+    """Provide the legacy endpoint helper expected by the vendor driver."""
+    import usb.util
+
+    if hasattr(usb.util, "clear_halt"):
+        return
+
+    def clear_halt(device, endpoint):
+        return device.clear_halt(endpoint)
+
+    usb.util.clear_halt = clear_halt
+
+
+_install_pyusb_clear_halt_compat()
+
 def _find_usb_class_dir() -> str:
     pkg_dir = os.path.dirname(os.path.abspath(__file__))
     proj_root = os.path.dirname(os.path.dirname(pkg_dir))
@@ -218,6 +233,10 @@ def encode_pos_vel(pos: float, vel: float) -> bytes:
 REC_CALLBACK = None
 
 
+class DmCommunicationError(RuntimeError):
+    """The DM USB-CANFD adapter failed to transmit a command."""
+
+
 class DmDevice:
     """Motor controller wrapping the usb_class Cython driver."""
 
@@ -230,10 +249,13 @@ class DmDevice:
         self.motor_type = motor_type
         self.pmax, self.vmax, self.tmax = MOTOR_LIMITS[motor_type]
         self._latest = {}
+        self._latest_time = {}
         self._lock = threading.Lock()
+        self._send_lock = threading.Lock()
         self._hw = None
         self.sent_count = 0
         self.err_count = 0
+        self.last_communication_error = None
 
     def _on_rx(self, frame):
         """Callback from usb_class when a CAN frame is received."""
@@ -244,8 +266,10 @@ class DmDevice:
             fb = decode_feedback(frame, self.pmax, self.vmax, self.tmax)
         except Exception:
             return
+        received_s = time.monotonic()
         with self._lock:
             self._latest[cid] = fb
+            self._latest_time[cid] = received_s
 
     def open(self, nom_baud_hz: int = 1_000_000, dat_baud_hz: int = 5_000_000,
              sn: str = None, **_kwargs):
@@ -306,7 +330,35 @@ class DmDevice:
         """Send a CAN frame."""
         if isinstance(payload, bytes):
             payload = list(payload)
-        self._hw.fdcanFrameSend(payload, can_id)
+        if self._hw is None:
+            raise DmCommunicationError("DM-FDCAN adapter is not open")
+
+        # MIT frames are idempotent state commands.  The vendor extension
+        # clears a timed-out bulk endpoint, but its exception path then reads
+        # an uninitialised ``bytes_written`` local.  Retry that exact failure
+        # once, after endpoint recovery, and surface any repeated failure.
+        with self._send_lock:
+            for attempt in range(2):
+                try:
+                    self._hw.fdcanFrameSend(payload, can_id)
+                except Exception as exc:
+                    self.err_count += 1
+                    detail = f"{type(exc).__name__}: {exc}"
+                    self.last_communication_error = detail
+                    vendor_write_bug = (
+                        isinstance(exc, UnboundLocalError)
+                        and "bytes_written" in str(exc)
+                    )
+                    if attempt == 0 and vendor_write_bug:
+                        time.sleep(0.002)
+                        continue
+                    raise DmCommunicationError(
+                        f"failed to send CAN frame 0x{can_id:X} via DM-FDCAN "
+                        f"after {attempt + 1} attempt(s): {detail}"
+                    ) from exc
+                else:
+                    self.sent_count += 1
+                    return
 
     # --- DM motor enable/disable/clear ---
     def enable(self, can_id: int, mode_offset: int = MIT_OFFSET):
@@ -346,6 +398,17 @@ class DmDevice:
     def get_feedback(self, mst_id: int):
         with self._lock:
             return self._latest.get(mst_id)
+
+    def get_feedback_snapshot(self, mst_id: int):
+        """Return the latest feedback and its host receive timestamp.
+
+        ``get_feedback()`` intentionally remains backward compatible and may
+        return a cached frame indefinitely.  Control watchdogs must use this
+        method so repeatedly reading that cache is not mistaken for receiving
+        new motor feedback.
+        """
+        with self._lock:
+            return self._latest.get(mst_id), self._latest_time.get(mst_id)
 
     # --- Zero position ---
     def set_zero(self, can_id: int, mode_offset: int = MIT_OFFSET):

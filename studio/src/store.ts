@@ -1,0 +1,231 @@
+import { create } from "zustand";
+import type {
+  BackendEvent,
+  HistoryPoint,
+  LogEntry,
+  MotorState,
+  SensorFrame,
+  SourceOptions,
+  VisualMode,
+  Workspace,
+} from "./types";
+
+interface StudioState {
+  workspace: Workspace;
+  visualMode: VisualMode;
+  backendOnline: boolean;
+  backendPython: string | null;
+  motorRuntimeError: string | null;
+  tactileState: "starting" | "online" | "paused" | "fault" | "offline";
+  motorConnected: boolean;
+  paused: boolean;
+  recording: boolean;
+  sensors: SensorFrame[];
+  histories: Record<string, HistoryPoint[]>;
+  motor: MotorState;
+  motorHistory: HistoryPoint[];
+  logs: LogEntry[];
+  toast: LogEntry | null;
+  orientationRequested: boolean;
+  calibrationPhase: string;
+  speedTestPhase: string;
+  speedResult: Record<string, number> | null;
+  sourceDialogOpen: boolean;
+  sourceOptions: SourceOptions;
+  setWorkspace: (workspace: Workspace) => void;
+  setVisualMode: (mode: VisualMode) => void;
+  setSourceDialogOpen: (open: boolean) => void;
+  setSourceOptions: (options: SourceOptions) => void;
+  clearHistories: () => void;
+  clearLogs: () => void;
+  dismissToast: () => void;
+  handleEvent: (event: BackendEvent) => void;
+}
+
+let logSequence = 0;
+const requestedMode = new URLSearchParams(window.location.search).get("mode");
+const initialVisualMode: VisualMode = ["rectify", "depth", "force", "vectors"].includes(
+  requestedMode || "",
+)
+  ? (requestedMode as VisualMode)
+  : "rectify";
+
+const logFromEvent = (event: BackendEvent): LogEntry => ({
+  id: `${Date.now()}-${logSequence++}`,
+  time: typeof event.time === "number" ? event.time : Date.now() / 1000,
+  level: (event.level as LogEntry["level"]) || "info",
+  message: String(event.message || "收到硬件事件"),
+});
+
+const actionName: Record<string, string> = {
+  connect: "连接夹爪",
+  disconnect: "断开夹爪",
+  move_pct: "移动夹爪",
+  move_mm: "移动夹爪",
+  move_angle: "移动夹爪",
+  open: "打开夹爪",
+  close: "闭合夹爪",
+  torque: "扭矩控制",
+  hybrid: "力位混合控制",
+  stop: "保持当前位置",
+  emergency: "立即停机",
+  enable: "使能电机",
+  disable: "禁用电机",
+  calibrate: "夹爪标定",
+  measure_speed: "空载速度测试",
+  apply_parameters: "更新控制参数",
+};
+
+export const useStudioStore = create<StudioState>((set) => ({
+  workspace: "monitor",
+  visualMode: initialVisualMode,
+  backendOnline: false,
+  backendPython: null,
+  motorRuntimeError: null,
+  tactileState: "starting",
+  motorConnected: false,
+  paused: false,
+  recording: false,
+  sensors: [],
+  histories: {},
+  motor: {},
+  motorHistory: [],
+  logs: [],
+  toast: null,
+  orientationRequested: false,
+  calibrationPhase: "idle",
+  speedTestPhase: "idle",
+  speedResult: null,
+  sourceDialogOpen: false,
+  sourceOptions: { mode: "live", serials: [], replays: [], sensorCount: 2, inference: true },
+  setWorkspace: (workspace) => set({ workspace }),
+  setVisualMode: (visualMode) => set({ visualMode }),
+  setSourceDialogOpen: (sourceDialogOpen) => set({ sourceDialogOpen }),
+  setSourceOptions: (sourceOptions) => set({ sourceOptions }),
+  clearHistories: () => set({ histories: {}, motorHistory: [] }),
+  clearLogs: () => set({ logs: [] }),
+  dismissToast: () => set({ toast: null }),
+  handleEvent: (event) => {
+    const now = typeof event.time === "number" ? event.time : Date.now() / 1000;
+    if (event.type === "backend_ready") {
+      const config = (event.config || {}) as Record<string, unknown>;
+      const runtime = (config.motor_runtime || {}) as Record<string, unknown>;
+      set({
+        backendOnline: true,
+        backendPython: runtime.python
+          ? `${String(runtime.python)} · ${String(runtime.python_version || "")}`
+          : null,
+        motorRuntimeError: runtime.available === false ? String(runtime.error || "未知错误") : null,
+      });
+      return;
+    }
+    if (event.type === "backend_starting") {
+      set({
+        backendOnline: false,
+        backendPython: null,
+        motorRuntimeError: null,
+        tactileState: "starting",
+        sensors: [],
+        histories: {},
+      });
+      return;
+    }
+    if (event.type === "backend_stopped" || event.type === "backend_exit") {
+      set({ backendOnline: false, tactileState: "offline", motorConnected: false });
+      return;
+    }
+    if (event.type === "tactile_status") {
+      const state = String(event.state || "offline") as StudioState["tactileState"];
+      set({ tactileState: state, paused: state === "paused" });
+      if (event.message) {
+        const log = logFromEvent({ ...event, level: state === "fault" ? "error" : "info" });
+        set((current) => ({ logs: [...current.logs.slice(-199), log], toast: log }));
+      }
+      return;
+    }
+    if (event.type === "tactile_frame") {
+      const sensors = (event.sensors as SensorFrame[]) || [];
+      set((current) => {
+        const histories = { ...current.histories };
+        for (const sensor of sensors) {
+          if (sensor.force_resultant) {
+            const previous = histories[sensor.sensor_id] || [];
+            const latest = previous.at(-1);
+            if (!latest || now - latest.time >= 1 / 20) {
+              histories[sensor.sensor_id] = [
+                ...previous,
+                { time: now, values: sensor.force_resultant },
+              ].filter((point) => now - point.time <= 12);
+            }
+          }
+        }
+        return { sensors, histories };
+      });
+      return;
+    }
+    if (event.type === "motor_connection") {
+      set({ motorConnected: Boolean(event.connected) });
+      return;
+    }
+    if (event.type === "motor_state") {
+      const motor = (event.state as MotorState) || {};
+      set((current) => ({
+        motor,
+        motorHistory: [
+          ...current.motorHistory,
+          {
+            time: now,
+            values: [motor.opening_pct || 0, motor.velocity || 0, motor.torque || 0],
+          },
+        ].filter((point) => now - point.time <= 12),
+      }));
+      return;
+    }
+    if (event.type === "recording_status") {
+      set({ recording: Boolean(event.active) });
+      return;
+    }
+    if (event.type === "calibration_orientation_requested") {
+      set({ orientationRequested: true, calibrationPhase: "confirming_orientation" });
+      return;
+    }
+    if (event.type === "calibration_phase") {
+      set({ calibrationPhase: String(event.phase || "idle") });
+      return;
+    }
+    if (event.type === "speed_test_phase") {
+      set({
+        speedTestPhase: String(event.phase || "idle"),
+        speedResult: (event.result as Record<string, number>) || undefined,
+      });
+      return;
+    }
+    if (event.type === "action_result") {
+      const ok = Boolean(event.ok);
+      const action = String(event.action || "action");
+      const log: LogEntry = {
+        id: `${Date.now()}-${logSequence++}`,
+        time: now,
+        level: ok ? "success" : "error",
+        message: ok
+          ? `${actionName[action] || action}已完成`
+          : `${actionName[action] || action}失败：${String(event.message || "未知错误")}`,
+      };
+      const update: Partial<StudioState> = { toast: log };
+      if (action === "calibrate" && ok) update.calibrationPhase = "complete";
+      if (action === "measure_speed" && ok && event.result) {
+        update.speedResult = event.result as Record<string, number>;
+        update.speedTestPhase = "complete";
+      }
+      set((current) => ({ ...update, logs: [...current.logs.slice(-199), log] }));
+      return;
+    }
+    if (event.type === "log") {
+      const log = logFromEvent(event);
+      set((current) => ({
+        logs: [...current.logs.slice(-199), log],
+        toast: log.level === "error" ? log : current.toast,
+      }));
+    }
+  },
+}));

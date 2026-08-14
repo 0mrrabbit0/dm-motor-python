@@ -1,0 +1,14 @@
+# Direct runtime requirements for the Xense tactile service.
+#
+# Target: Ubuntu 22.04 x86_64, CPython 3.10.12.
+# Regenerate the lock file only after a hardware regression test:
+#   uv pip compile requirements/tactile-runtime.in \
+#     --python-version 3.10.12 \
+#     --python-platform x86_64-manylinux_2_31 \
+#     --generate-hashes \
+#     --output-file requirements/tactile-runtime.lock
+
+xensesdk[onnx] @ https://files.pythonhosted.org/packages/81/44/0368d84e3ceeccb3d1f15af8ca0d10638175301e74ce4634a8646f98993f/xensesdk-2.1.2-cp310-cp310-manylinux_2_31_x86_64.whl#sha256=086b31d9ac424b35289ee73a6aa9f1ed17fecde96b1430220693ab1d898dd468
+numpy==2.2.4
+onnxruntime-gpu==1.20.0
+opencv-python==4.12.0.88

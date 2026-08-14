@@ -5,7 +5,7 @@
 ## 系统结构
 
 ```
-DM-J4310 电机 → 丝杠 → 套筒 → 连杆 → 两指夹爪
+DM-J4310 电机 → 中心齿轮 → 双齿条 → 两指平行夹爪
 ```
 
 ## 三种控制模式
@@ -20,7 +20,10 @@ DM-J4310 电机 → 丝杠 → 套筒 → 连杆 → 两指夹爪
 
 **软件 PD + 硬件阻尼分离**：电机内部 Kp=0（不做位置控制），Kd>0（提供 10kHz 阻尼）。位置控制通过软件计算力矩经 tau_ff 下发。
 
-解决了丝杠系统 Stribeck 负阻尼导致的 stick-slip 振荡。详见 [control_report.md 第 2-5 章](control_report.md#2-问题分析丝杠振荡机理)。
+历史丝杠机构的 LuGre 参数不适用于当前齿轮齿条机构。默认 SDK 不再自动加载旧摩擦模型；
+只有针对当前硬件重新辨识并显式传入 `friction_path` 时，位置控制才启用摩擦前馈。
+直接视触觉恒力路径使用独立的传动前馈与 PI，见
+[`rack_pinion_tactile_force_control_spec.md`](rack_pinion_tactile_force_control_spec.md)。
 
 ## 使用的算法
 

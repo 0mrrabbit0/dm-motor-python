@@ -6,6 +6,9 @@ __pycache__/
 dist/
 build/
 .venv/
+node_modules/
+target/
+/studio/src-tauri/gen/
 
 # Locally extracted runtime libs (not redistributable)
 libs/
@@ -16,10 +19,19 @@ libs/
 # Editor
 .vscode/
 .idea/
+docs/.obsidian/
 
 # OS
 .DS_Store
 Thumbs.db
 diag_data/
+r0_runs/
 gripper_calibration.json
 gripper_tuning.json
+tactile_control.json
+tactile_control.json.bak-*
+
+# Generated SDK delivery bundles
+delivery/dm-gripper-sdk-*/
+delivery/dm-gripper-sdk-*.tar.gz
+delivery/dm-gripper-sdk-*.tar.gz.sha256

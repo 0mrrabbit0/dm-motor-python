@@ -70,6 +70,86 @@ class GripperCalibrationTests(unittest.TestCase):
         self.assertAlmostEqual(controller._angle_open, 5.0)
         self.assertTrue(controller._calibrated)
 
+    def test_accepts_noninteractive_answers_for_desktop_app(self):
+        clock = _Clock()
+        device = _FakeDevice()
+        controller = GripperController(device, can_id=1, mst_id=0x11)
+
+        with (
+            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
+            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch.object(builtins, "input", side_effect=AssertionError("unexpected prompt")),
+            patch.object(builtins, "print"),
+        ):
+            controller.calibrate_auto(limit_b_is_open=True, stroke_mm=82.5)
+
+        self.assertEqual(device.zero_positions, [-2.0])
+        self.assertAlmostEqual(controller._angle_open, 5.0)
+        self.assertEqual(controller._stroke_mm, 82.5)
+
+    def test_interactive_recalibration_keeps_previous_stroke_on_enter(self):
+        clock = _Clock()
+        device = _FakeDevice()
+        controller = GripperController(device, can_id=1, mst_id=0x11)
+        controller._stroke_mm = 51.0
+
+        with (
+            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
+            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch.object(builtins, "input", side_effect=["o", ""]),
+            patch.object(builtins, "print"),
+        ):
+            controller.calibrate_auto()
+
+        self.assertEqual(controller._stroke_mm, 51.0)
+
+    def test_abort_callback_interrupts_limit_search(self):
+        clock = _Clock()
+        device = _FakeDevice()
+        controller = GripperController(device, can_id=1, mst_id=0x11)
+        checks = 0
+
+        def abort_requested():
+            nonlocal checks
+            checks += 1
+            return checks >= 4
+
+        with (
+            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
+            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch.object(builtins, "print"),
+            self.assertRaisesRegex(RuntimeError, "calibration aborted"),
+        ):
+            controller.calibrate_auto(
+                limit_b_is_open=True,
+                stroke_mm=None,
+                abort_requested=abort_requested,
+            )
+
+    def test_orientation_resolver_runs_after_reaching_limit_b(self):
+        clock = _Clock()
+        device = _FakeDevice()
+        controller = GripperController(device, can_id=1, mst_id=0x11)
+        positions_seen = []
+
+        def resolve_orientation():
+            positions_seen.append(device.position)
+            return True
+
+        with (
+            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
+            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch.object(builtins, "input", side_effect=AssertionError("unexpected prompt")),
+            patch.object(builtins, "print"),
+        ):
+            controller.calibrate_auto(
+                stroke_mm=None,
+                orientation_resolver=resolve_orientation,
+            )
+
+        self.assertEqual(positions_seen, [3.0])
+        self.assertAlmostEqual(controller._angle_open, 5.0)
+
 
 if __name__ == "__main__":
     unittest.main()

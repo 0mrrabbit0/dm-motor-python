@@ -1,0 +1,97 @@
+# DM Tactile Studio
+
+DM Tactile Studio 是 Xense 双触觉传感器与 DM4310 夹爪的一体化桌面工作台。界面使用
+Tauri 2 + React 19 + TypeScript，硬件层继续复用项目现有的 Python SDK。Tauri 监管独立
+Python 进程，GUI 不会执行阻塞 USB I/O；两者只通过逐行 JSON 事件协议通信。
+
+## 安装与启动
+
+使用项目的 CPython 3.10 环境安装触觉依赖，并安装前端依赖：
+
+```bash
+python -m pip install -e '.[tactile]'
+cd studio
+npm install
+cd ..
+```
+
+自动检测一到两个 Xense 传感器：
+
+```bash
+PYTHONPATH=src python examples/07_tactile_viewer.py --inference
+```
+
+桌面启动器会探测可同时导入 XenseSDK、DM `usb_class` 和 OpenCV 的 CPython
+3.10 解释器。即使外层终端当前激活的是 Python 3.11+ 环境，硬件后端也会切换到兼容
+环境；如需固定解释器，可设置 `DM_TACTILE_STUDIO_PYTHON=/path/to/python`。
+
+明确选择左右传感器：
+
+```bash
+PYTHONPATH=src python examples/07_tactile_viewer.py \
+  --serial LEFT_SERIAL --serial RIGHT_SERIAL --inference
+```
+
+无需硬件的完整双通道预览：
+
+```bash
+PYTHONPATH=src python examples/07_tactile_viewer.py \
+  --mock --mock-sensors 2 --inference
+```
+
+首次运行会编译 Tauri 开发程序。建议始终通过上面的 Python 启动器运行。若从 `studio`
+目录直接执行 `npm run tauri dev`，应先设置 `DM_TACTILE_STUDIO_PYTHON`，否则 Tauri
+只能使用当前 `PATH` 中的 `python3`。
+
+## 四个工作区
+
+- **触觉场**：以中央双侧标本台显示表面、深度、法向力场和矢量覆盖；同时显示六维
+  合力、帧率、数据年龄、推理后端和最近 12 秒力曲线。双侧传感器不再拆成八张同权卡片。
+- **夹爪控制**：提供百分比、毫米和弧度定位，完全开合，恒扭矩，力位混合闭合，
+  保持/禁用/立即停机，以及实时开度、速度、扭矩、温度曲线和控制参数编辑。
+- **机械标定**：按真实机械动作推进限位搜索、方向确认、闭合端置零和映射保存；方向
+  对话框只会在夹爪已经到达 Limit B 后出现。这里也包含 `gripper_demo.py` 的空载最大
+  打开速度测试与结果可视化。
+- **系统诊断**：集中显示 Python 引擎、Xense 通道、DM4310 控制循环、行程映射、
+  推理输出契约、数据延迟和带时间戳的操作/异常事件。
+
+## 记录、截图和快捷键
+
+样本记录仍使用 `TactileRecorder` 的逐帧安全格式。点击左下角“样本记录”或触觉场中的
+“记录样本”，默认写入 `diag_data/tactile_recordings/<时间戳>`；也可以在启动时传入
+`--record DIRECTORY`。
+
+- `Space`：暂停或继续触觉画面；
+- `Ctrl+S`：保存完整应用截图到 `diag_data/tactile_screenshots`；
+- `Ctrl+Shift+Space`：从任何工作区请求立即停机。
+
+## 安全边界
+
+应用启动时不会自动打开 CAN-FD 适配器；只有明确点击“连接并使能”后才会创建夹爪
+控制器。标定会主动接触两侧机械硬限位，必须先清空夹爪工作区并保留物理断电路径。
+关闭应用会先请求停止 Python 引擎，控制器随后停止当前命令、禁用电机并关闭适配器。
+
+## 无界面与协议模式
+
+原有 OpenCV 渲染器保留给 CI 和脚本截图：
+
+```bash
+PYTHONPATH=src python examples/07_tactile_viewer.py \
+  --mock --headless --frames 10 --snapshot /tmp/tactile.png
+```
+
+`--backend` 是 Tauri 使用的内部模式：标准输入接收命令 JSON，标准输出发送状态、图像、
+命令结果和标定事件。它不依赖 Qt，也可以在测试中独立启动。
+
+## 前端开发和构建
+
+```bash
+cd studio
+npm run dev          # 浏览器开发预览；追加 ?preview=1 使用显式模拟数据
+npm run build        # TypeScript + Vite 生产构建
+npm run tauri -- dev # 原生窗口 + Python 硬件引擎
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+项目的视觉 token、组件、工作区与 Tauri 原生桥分别位于 `studio/src/styles.css`、
+`studio/src/components`、`studio/src/pages` 和 `studio/src-tauri/src/lib.rs`。

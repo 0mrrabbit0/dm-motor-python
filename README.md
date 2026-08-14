@@ -1,6 +1,6 @@
 # dm-motor-python
 
-达妙(Damiao)电机的 **Python 控制库** + **CAN/CAN-FD 系统学习笔记** + **完整故障排查文档**。
+达妙 DM-J4310 齿轮齿条平行夹爪的 Python SDK，支持位置/转矩控制、双千觉光子触觉采集以及未知物体宽度下的直接恒力抓取。
 
 基于达妙官方的 `DM_DeviceSDK`(`libdm_device.so` / `dm_device.dll`),用 Python ctypes 包装,绕过官方 Python 例程对老 SDK 的依赖,**与最新版适配器固件(1006+)和 DMTool 完全兼容**。
 
@@ -72,6 +72,55 @@ python -m pip install -e .
 ```
 
 安装后即可在任意位置 `from dm_motor import DmDevice`。
+
+### 触觉与夹爪可视化应用
+
+安装 Python 触觉依赖和 Tauri/React 前端后，可启动原生桌面工作台：
+
+```bash
+python -m pip install -e '.[tactile]'
+cd studio && npm install && cd ..
+PYTHONPATH=src python examples/07_tactile_viewer.py --inference
+```
+
+应用采用 Tauri 2 + React 19，包含双传感器表面/深度/力场/矢量视图、合力曲线、夹爪位置/扭矩/混合控制、机械限位标定、空载速度测试、参数可视化、记录和设备诊断。无硬件预览可使用 `--mock --mock-sensors 2 --inference`。详细说明见 [`docs/tactile_studio.md`](docs/tactile_studio.md)。
+
+### 直接视触觉恒力抓取
+
+正式力控接口不需要目标开口、物体宽度或接触状态机。自由运动、接触、恒力保持和物体撤走始终执行同一条连续变阻尼导纳控制律。
+
+```python
+from dm_gripper import Gripper
+
+with Gripper() as gripper:
+    gripper.connect_tactile(
+        "OG001765",
+        "OG001764",
+        config_path="tactile_control.json",
+    )
+    result = gripper.grasp_force(
+        target_force_n=0.3,
+        timeout_s=15.0,
+        slip_control=False,
+        tactile_failure_policy="release",
+    )
+    print(result)
+```
+
+R0 辨识现在是可选的机构能力审计，不再作为运行门禁。连续控制算法、参数和 API 见 [`docs/direct_tactile_force_api.md`](docs/direct_tactile_force_api.md)，运行示例见 [`examples/10_direct_tactile_force_grasp.py`](examples/10_direct_tactile_force_grasp.py)。
+
+没有外部测力计或标准弹簧时，可运行在机 R0 自辨识程序。它以千觉出厂
+`ForceResultant` 为力基准，只需一个普通平整物体，自动生成原始 CSV、审核报告和候选配置：
+
+```bash
+python3 scripts/identify_rack_pinion_r0.py \
+  --left OG001765 \
+  --right OG001764 \
+  --config tactile_control.json
+```
+
+详细安全流程、输出和 `--apply` 使用方法见
+[`docs/r0_self_identification.md`](docs/r0_self_identification.md)。
 
 ### 跑通 5M CAN-FD MIT 模式控制
 

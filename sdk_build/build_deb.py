@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.2"
+VERSION = "0.2.0"
 WHEEL = ROOT / "dist" / "sdk" / (
     f"dm_gripper_sdk-{VERSION}-cp310-cp310-linux_x86_64.whl"
 )
@@ -43,6 +43,30 @@ def main():
         example_dir.mkdir(parents=True)
         shutil.copy2(ROOT / "docs/sdk_distribution.md", doc_dir / "README.md")
         shutil.copy2(ROOT / "sdk_build/example_usage.py", example_dir / "basic.py")
+        shutil.copy2(
+            ROOT / "examples/05_keyboard_position_control.py",
+            example_dir / "keyboard_position_control.py",
+        )
+        shutil.copy2(
+            ROOT / "examples/08_tactile_force_position_grasp.py",
+            example_dir / "tactile_force_position_grasp.py",
+        )
+        shutil.copy2(
+            ROOT / "examples/09_tactile_force_calibration.py",
+            example_dir / "tactile_force_calibration.py",
+        )
+        shutil.copy2(
+            ROOT / "examples/10_direct_tactile_force_grasp.py",
+            example_dir / "direct_tactile_force_grasp.py",
+        )
+        shutil.copy2(
+            ROOT / "docs/tactile_force_position_api.md",
+            doc_dir / "TACTILE_API.md",
+        )
+        shutil.copy2(
+            ROOT / "docs/direct_tactile_force_api.md",
+            doc_dir / "DIRECT_FORCE_API.md",
+        )
 
         control_dir = stage / "DEBIAN"
         control_dir.mkdir()
@@ -52,11 +76,13 @@ Version: {VERSION}
 Section: libs
 Priority: optional
 Architecture: amd64
-Maintainer: DM Gripper SDK Maintainers
+Maintainer: UPTEC Flexible Assembly Team
 Depends: python3 (>= 3.10), python3 (<< 3.11), python3-usb (>= 1.2), libusb-1.0-0
 Installed-Size: {installed_size}
 Description: Binary Python SDK for the calibrated DM4310 gripper
- Provides position, torque, force-limited position, state, and lifecycle APIs.
+	 Provides position, torque, force-limited position, and direct Xense tactile
+	 force-regulation APIs. Xense tactile inference dependencies are installed
+ separately from the pinned project runtime manifest.
  Built for Ubuntu 22.04 amd64 with CPython 3.10.
 """
         (control_dir / "control").write_text(control, encoding="utf-8")

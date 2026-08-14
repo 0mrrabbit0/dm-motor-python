@@ -22,7 +22,16 @@ ${python_bin} -c 'import Cython, wheel' 2>/dev/null || {
 }
 
 cd "${project_root}"
+sdk_version="0.2.0"
+wheel_path="dist/sdk/dm_gripper_sdk-${sdk_version}-cp310-cp310-linux_x86_64.whl"
+if [[ -e "${wheel_path}" ]]; then
+    rm -f "${wheel_path}"
+fi
 ${python_bin} sdk_build/setup.py bdist_wheel --dist-dir dist/sdk
+if [[ ! -f "${wheel_path}" ]]; then
+    echo "SDK build did not create the expected wheel: ${wheel_path}" >&2
+    exit 1
+fi
 ${python_bin} sdk_build/build_deb.py
 
 echo
