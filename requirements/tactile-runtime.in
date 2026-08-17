@@ -12,3 +12,4 @@ xensesdk[onnx] @ https://files.pythonhosted.org/packages/81/44/0368d84e3ceeccb3d
 numpy==2.2.4
 onnxruntime-gpu==1.20.0
 opencv-python==4.12.0.88
+pyusb==1.3.1
