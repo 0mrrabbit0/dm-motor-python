@@ -30,7 +30,7 @@ export PYTHONPATH="$PWD/src"
 ## 枚举设备
 
 ```python
-from dm_tactile import XenseSensor
+from dm_gripper import XenseSensor
 
 for device in XenseSensor.enumerate():
     print(device.serial_number, device.camera_id)
@@ -45,7 +45,7 @@ PYTHONPATH=src python examples/06_tactile_monitor.py --list
 ## 读取原始数据
 
 ```python
-from dm_tactile import XenseSensor
+from dm_gripper import XenseSensor
 
 with XenseSensor("OG000265", disable_infer=True) as sensor:
     sample = sensor.read()
@@ -74,17 +74,18 @@ PYTHONPATH=src python examples/06_tactile_monitor.py --serial OG000265 --frames 
 
 ## 实时可视化
 
-可视化工具同样是只读程序，不连接或控制夹爪电机。未指定序列号时会自动选择
-当前枚举到的一片或两片传感器：
+可视化工具不连接或控制夹爪电机。S0 独立采集需要显式选择 `--direct`；该模式会打开
+并独占当前枚举到的一片或两片传感器：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py
+PYTHONPATH=src python examples/07_tactile_viewer.py --direct
 ```
 
 也可以明确指定左右两片传感器：
 
 ```bash
 PYTHONPATH=src python examples/07_tactile_viewer.py \
+  --direct \
   --serial LEFT_SERIAL \
   --serial RIGHT_SERIAL
 ```
@@ -99,13 +100,14 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 如果只需要 S0 原始图像、不希望运行任何 GPU 推理：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py --raw
+PYTHONPATH=src python examples/07_tactile_viewer.py --direct --raw
 ```
 
 显示的同时录制原始样本：
 
 ```bash
 PYTHONPATH=src python examples/07_tactile_viewer.py \
+  --direct \
   --record diag_data/xense_viewer_001
 ```
 
@@ -121,6 +123,7 @@ PYTHONPATH=src python examples/07_tactile_viewer.py --mock
 
 ```bash
 PYTHONPATH=src python examples/07_tactile_viewer.py \
+  --direct \
   --serial OG001764 \
   --inference
 ```
@@ -131,6 +134,7 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 
 ```bash
 PYTHONPATH=src python examples/07_tactile_viewer.py \
+  --direct \
   --inference \
   --history-seconds 20
 ```
@@ -160,7 +164,7 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 ## 左右双传感器
 
 ```python
-from dm_tactile import DualXenseReader, XenseSensor
+from dm_gripper import DualXenseReader, XenseSensor
 
 left = XenseSensor("LEFT_SERIAL", disable_infer=True)
 right = XenseSensor("RIGHT_SERIAL", disable_infer=True)
@@ -177,7 +181,7 @@ S0 的 `read_pair()` 只依次读取两路数据并报告时间差。基于缓�
 ## 录制与回放
 
 ```python
-from dm_tactile import MockTactileSensor, TactileRecorder, TactileReplay
+from dm_gripper import MockTactileSensor, TactileRecorder, TactileReplay
 
 with MockTactileSensor() as sensor:
     with TactileRecorder("recording", sensor_id=sensor.sensor_id) as recorder:
@@ -225,7 +229,7 @@ with XenseSensor("OG000265", disable_infer=True) as sensor:
 ## 错误处理
 
 ```python
-from dm_tactile import TactileError
+from dm_gripper import TactileError
 
 try:
     ...

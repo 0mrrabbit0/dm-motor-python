@@ -63,13 +63,13 @@ Sampling point: 87.5%
 - 早期"1003 跑不通"是错误结论 — 实际是当时 motor 在 1M 没真切到 5M(问题 5、6.5);电机一旦确认在 5M FD,1003 + 老 SDK 直接跑通,2 rad/s 旋转、1kHz 控制环
 
 **路线 Y:适配器保留 1006,改用新 SDK(libdm_device.so)的 Python ctypes 包装**
-- 见我们 [dm_python_test/dm_sdk.py](dm_sdk.py),与 DMTool 用同一套 SDK
+- 见当前 [DM 适配器实现](../../src/dm_gripper/adapters/dm_motor/sdk.py),与 DMTool 用同一套 SDK
 - 优点:DMTool、我们脚本、官方 C++ 例程都能并存
 - 缺点:不是"官方 Python 例程"
 
 **验证**
 - 路线 X(1003 + 官方例程):cd 到 `Python例程/u2canfd/`,`python3 damiao.py`,应看到 `CMD_SETUP_BUARD ACK SUCCESS` + `id: 1 mode is 3` + 持续打印 `canid is: 1 pos: ... vel: ~2.0 ...` + 电机以 2 rad/s 转
-- 路线 Y(1006 + 新 SDK):用 [dm_sdk.py](dm_sdk.py) 跑能正常通信
+- 路线 Y(1006 + 新 SDK):用 [DM 适配器实现](../../src/dm_gripper/adapters/dm_motor/sdk.py)跑能正常通信
 - 反向验证(适配器在 1006 跑官方例程):仍然 `CMD_SETUP_BUARD ACK FAIL`,**与 motor 状态无关**(实测电机已经在 5M FD 完美状态时也照样失败)— 证实是固件 ↔ SDK 协议冲突,不是配置问题
 
 **附:WORKFLOW.md 的盲点**
@@ -152,10 +152,10 @@ DMTool 在 1Mbps 设置下发使能命令:
 **解决方案**
 改电机参数(CAN_BR、CTRL_MODE、MST_ID 等)有两条路:
 1. **DMTool 参数列表**:找到对应 RID 行,改值,点「写参数」,**再点「保存到 flash」**
-2. **代码直接发**:见 [set_baud_5m.py](set_baud_5m.py),发写命令 `[idl, idh, 0x55, RID, v0, v1, v2, v3]` 到 ID 0x7FF,再发 save 命令 `[idl, idh, 0xAA, 0x01, 0, 0, 0, 0]`
+2. **代码直接发**:见 [set_baud.py](../../tools/dev/set_baud.py),发写命令 `[idl, idh, 0x55, RID, v0, v1, v2, v3]` 到 ID 0x7FF,再发 save 命令 `[idl, idh, 0xAA, 0x01, 0, 0, 0, 0]`
 
 **验证**
-通过串口 banner 看 boot 时打印的实际 flash 值,或者用 [read_motor_state.py](read_motor_state.py) 用读参数命令(0x33)读寄存器。
+通过串口 banner 看 boot 时打印的实际 flash 值,或者用 [read_params.py](../../tools/dev/read_params.py) 用读参数命令(0x33)读寄存器。
 
 ---
 
@@ -170,7 +170,7 @@ DMTool 改 5Mbps 后 banner 显示还是 1.00Mbps,初步推断"固件不支持 >
 - 手册寄存器表写「范围 [0,4]」与同手册的波特率表(0~9 到 5M)矛盾,实测以波特率表为准
 
 **解决方案**
-用 [set_baud_5m.py](set_baud_5m.py) 在 1Mbps 经典 CAN 下写入 RID=35=9 + save,电机自动重启到 5M FD 模式:
+用 [set_baud.py](../../tools/dev/set_baud.py) 在 1Mbps 经典 CAN 下写入 RID=35=9 + save,电机自动重启到 5M FD 模式:
 ```bash
 LD_LIBRARY_PATH=/home/ubuntu/miniforge3/lib /home/ubuntu/miniforge3/bin/python -u set_baud_5m.py
 ```
@@ -197,7 +197,7 @@ WORKFLOW.md 第一步:"首先用最新上位机给电机设置5M波特率"。
 
 **解决方案**
 跑任何"按手册一步步配"的流程之前,**对每一步都要有可机器读取的验证手段**,不能只信用户/UI 反馈:
-- 电机参数 → 跑 [read_motor_state.py](read_motor_state.py) 通过 CAN 读 RID 实际值
+- 电机参数 → 跑 [read_params.py](../../tools/dev/read_params.py) 通过 CAN 读 RID 实际值
 - 串口 banner 再核对一遍(banner 是 boot 时打印,代表 flash 真实值)
 - 适配器固件版本 → DMTool 顶部状态栏 / 升级工具里看
 - SDK 版本 → 跑脚本时看 `Damiao Device SDK Version: x.x.x.x`
@@ -263,7 +263,7 @@ import ctypes
 ctypes.CDLL("/path/to/libusb-1.0.so.0", mode=ctypes.RTLD_GLOBAL)
 sdk = ctypes.CDLL("/path/to/libdm_device.so")
 ```
-见 [dm_sdk.py](dm_sdk.py) 顶部的 LIBUSB_PATH 处理。
+见 [DM 适配器实现](../../src/dm_gripper/adapters/dm_motor/sdk.py)顶部的 LIBUSB_PATH 处理。
 
 **验证**
 `CDLL("libdm_device.so")` 不再抛 undefined symbol,能继续调用 SDK 函数。
@@ -318,7 +318,7 @@ nm -D /home/ubuntu/miniforge3/lib/libusb-1.0.so.0 | grep libusb_init_context
 3. 通常能恢复
 
 **验证**
-跑 [probe_one.py](probe_one.py) `1 0.75 0.75`,看到 `RESULT brs=1 ... rx_count=30+` 而非 0。
+跑 [probe_one.py](../../tools/dev/probe_one.py) `1 0.75 0.75`,看到 `RESULT brs=1 ... rx_count=30+` 而非 0。
 
 **未解之谜**:Linux SDK 5M FD 初始状态需要被某种方式"激活",根因不明。如反复出现,联系达妙官方报 bug。
 
@@ -334,13 +334,13 @@ nm -D /home/ubuntu/miniforge3/lib/libusb-1.0.so.0 | grep libusb_init_context
 
 **根因**
 - 串口 boot banner 显示 `Control Mode: 3:speed Mode <----`,我们以为是 VEL 模式
-- 但用 [read_motor_state.py](read_motor_state.py) 通过 CAN 读 RID=10 实际值是 **`CTRL_MODE = 1`**(MIT 模式)
+- 但用 [read_params.py](../../tools/dev/read_params.py) 通过 CAN 读 RID=10 实际值是 **`CTRL_MODE = 1`**(MIT 模式)
 - DMTool 下拉改 CTRL_MODE 不持久化(同问题 5),banner 里那个 "<----" 可能只是 RAM 临时态或 UI 误显
 - 电机在 MIT 模式只接收 ID 0x001 的 8 字节 MIT 编码命令,完全忽略 0x201 的 VEL 命令
 
 **解决方案**
 两选一:
-- **A**:改用 MIT 命令控制(更通用,不需要改电机),见 [test_motor_5m_mit.py](test_motor_5m_mit.py):
+- **A**:改用 MIT 命令控制(更通用,不需要改电机),见 [canfd_mit.py](../../examples/canfd_mit.py):
   ```python
   dev.control_mit(0x01, kp=0, kd=2.0, q=0, dq=2.0, tau=0)  # 跟随 2 rad/s
   ```

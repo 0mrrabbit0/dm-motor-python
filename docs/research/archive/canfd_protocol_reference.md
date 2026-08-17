@@ -1,4 +1,4 @@
-# 达妙电机 + CAN/CAN-FD 系统学习笔记
+# 达妙电机与 CAN/CAN-FD 协议技术参考
 
 面向想从原理到实战完整掌握达妙电机控制的工程师。
 内容来源:DM-J4310 V1.2 中文说明书、dm-tools 仓库、CAN 国际标准 ISO 11898、本项目实战经验。
@@ -53,7 +53,7 @@
   - [31. 切到 5M CAN-FD 的完整流程](#31-切到-5m-can-fd-的完整流程)
   - [32. 多电机串联组网](#32-多电机串联组网)
 - [Part H: 故障排查与坑](#part-h-故障排查与坑)
-- [Part I: 推荐学习资源](#part-i-推荐学习资源)
+- [Part I: 参考资料](#part-i-参考资料)
 
 ---
 
@@ -308,7 +308,7 @@ CAN 控制器实时监测以下 5 种错误:
 - 总线上只有自己一个节点 → 没人 ACK → ACK 错误累加
 - CAN-FD 和经典 CAN 帧格式混发 → 形式错误
 
-→ 详见 [TROUBLESHOOTING.md 第 4 条](TROUBLESHOOTING.md)
+→ 详见 [troubleshooting.md 第 4 条](../../operations/troubleshooting.md)
 
 ## 6. 波特率与采样点
 
@@ -517,7 +517,7 @@ FD 节点遇到 r0=显性,知道这是经典帧,会正常解码。所以 FD 接�
 
 ### 实战陷阱
 
-→ 详见 [TROUBLESHOOTING.md 第 3 条](TROUBLESHOOTING.md):
+→ 详见 [troubleshooting.md 第 3 条](../../operations/troubleshooting.md):
 - 适配器配 1M/1M FDCAN 模式发数据(BRS=0,但帧格式还是 FD)
 - 电机在 1M 经典 CAN 模式
 - 电机看 FD 帧的 FDF=隐性 → 协议错 → 不 ACK → 适配器 Bus Off
@@ -542,7 +542,7 @@ FD 节点遇到 r0=显性,知道这是经典帧,会正常解码。所以 FD 接�
 | `dm_usb2fdcan_app_1001.enc` ~ `_1003.enc` | 旧系列 | 老 SDK 协议,Python 旧例程能用 |
 | `dm_usb2canfd_app_1004.enc` ~ `_1006.enc` | 新系列 | 新 SDK 协议(DM_DeviceSDK),DMTool 必需 |
 
-**1003 → 1004 是协议大改**,两套互不兼容。详见 [TROUBLESHOOTING.md 第 2 条](TROUBLESHOOTING.md)。
+**1003 → 1004 是协议大改**,两套互不兼容。详见 [troubleshooting.md 第 2 条](../../operations/troubleshooting.md)。
 
 刷固件用 [`8.工具和上位机/dm-tools/USB2CANFD通用升级工具/`](../damiao/8.工具和上位机/dm-tools/USB2CANFD通用升级工具/)。
 
@@ -574,7 +574,7 @@ DMTool([`USB2CANFD/上位机/`](../damiao/8.工具和上位机/dm-tools/USB2CANF
 - **重要陷阱**:UI 上的"波特率""控制模式"下拉**只改适配器侧的 RAM**,**不向电机发任何写命令**!
 - 真正改电机参数要走"参数列表"面板,选 RID 行,填值,**点写参数 + 保存**(分两步,缺一不可)
 
-→ 详见 [TROUBLESHOOTING.md 第 5 条](TROUBLESHOOTING.md)
+→ 详见 [troubleshooting.md 第 5 条](../../operations/troubleshooting.md)
 
 ---
 
@@ -628,7 +628,7 @@ DM-J4310-2EC 三个端口:
 | **绿灯快闪** | **Error Passive**(TEC 或 REC ≥128) |
 | **红灯快闪** | **Bus Off**(TEC ≥256,完全脱线) |
 
-→ 详见 [TROUBLESHOOTING.md 第 4 条](TROUBLESHOOTING.md)
+→ 详见 [troubleshooting.md 第 4 条](../../operations/troubleshooting.md)
 
 ## 17. 固件版本号读法
 
@@ -796,7 +796,7 @@ def u2f(u, xmin, xmax, bits):
     return (u / ((1 << bits) - 1)) * (xmax - xmin) + xmin
 ```
 
-→ 完整实现见 [dm_sdk.py 的 encode_mit / decode_feedback](dm_sdk.py)
+→ 完整实现见 [sdk.py 的 encode_mit / decode_feedback](../../../src/dm_gripper/adapters/dm_motor/sdk.py)
 
 ## 25. POS_VEL / VEL / POS_FORCE 控制帧
 
@@ -863,7 +863,7 @@ ID|ERR<<4 | q (16 bit) | dq (12 bit)    | tau (12 bit) | T_MOS   | T_Rotor
 | C | 电机线圈过温 |
 | D | 通讯丢失 |
 
-→ 解码实现见 [dm_sdk.py 的 decode_feedback](dm_sdk.py)
+→ 解码实现见 [sdk.py 的 decode_feedback](../../../src/dm_gripper/adapters/dm_motor/sdk.py)
 
 ## 28. 参数读 / 写 / 保存
 
@@ -906,8 +906,8 @@ LO   | HI   | 0xAA | 0x01
 - ③ 写 flash 单次最长 30ms,留够时间
 - ④ flash 寿命约 1 万次,**不要频繁 save**
 
-→ 实战代码见 [dm_sdk.py: read_param / write_param / save_params](dm_sdk.py)
-→ 写 baud 实战见 [set_baud_5m.py](set_baud_5m.py)
+→ 实战代码见 [sdk.py: read_param / write_param / save_params](../../../src/dm_gripper/adapters/dm_motor/sdk.py)
+→ 写 baud 实战见 [set_baud.py](../../../tools/dev/set_baud.py)
 
 ## 29. 完整寄存器表
 
@@ -964,7 +964,7 @@ LO   | HI   | 0xAA | 0x01
 | 8 | 4M | CAN-FD |
 | 9 | **5M** | **CAN-FD** |
 
-注意:**手册寄存器表写"范围 [0,4]"是错的**,实测固件 V5017_04 接受 0-9(详见 [TROUBLESHOOTING.md 第 6 条](TROUBLESHOOTING.md))。
+注意:**手册寄存器表写"范围 [0,4]"是错的**,实测固件 V5017_04 接受 0-9(详见 [troubleshooting.md 第 6 条](../../operations/troubleshooting.md))。
 
 ---
 
@@ -1009,7 +1009,7 @@ LD_LIBRARY_PATH=/home/ubuntu/miniforge3/lib /home/ubuntu/miniforge3/bin/python -
 5. 适配器切到 1M arb / 5M data + 启用 FD + BRS
 6. 重新连接,验证
 
-→ 实战脚本:[set_baud_5m.py](set_baud_5m.py),含读回验证
+→ 实战脚本:[set_baud.py](../../../tools/dev/set_baud.py),含读回验证
 
 ## 32. 多电机串联组网
 
@@ -1029,7 +1029,7 @@ PC --适配器--CAN_H/L/GND-- [电机1 接口1] [电机1 接口2] -- [电机2 �
 
 # Part H: 故障排查与坑
 
-详见同目录 [TROUBLESHOOTING.md](TROUBLESHOOTING.md),已积累:
+详见 [troubleshooting.md](../../operations/troubleshooting.md),已积累:
 
 1. Gitee 子模块匿名 HTTPS 克隆失败
 2. Python u2canfd 例程与适配器固件 ≥1004 不兼容
@@ -1048,7 +1048,7 @@ PC --适配器--CAN_H/L/GND-- [电机1 接口1] [电机1 接口2] -- [电机2 �
 
 ---
 
-# Part I: 推荐学习资源
+# Part I: 参考资料
 
 ### 官方手册(本仓库)
 - [DM-J4310 V1.2 中文说明书](../damiao/1.关节电机/DM-J4310-2EC/说明书/DM-J4310-2EC%20V1.2减速电机说明书V1.2定稿.pdf) — **必读**,寄存器表/帧格式都在这里
@@ -1067,7 +1067,7 @@ PC --适配器--CAN_H/L/GND-- [电机1 接口1] [电机1 接口2] -- [电机2 �
 - **ISO 11898-2**: 高速 CAN 物理层(120Ω 终端、共模范围等)
 - **CAN in Automation (CiA)** 系列文档:[https://www.can-cia.org/standardization/specifications/](https://www.can-cia.org/standardization/specifications/)
 
-### 在线学习
+### 在线资料
 - Bosch CAN 规范原文 (Rev 2.0):[https://www.kvaser.com/about-can/the-can-protocol/](https://www.kvaser.com/about-can/the-can-protocol/) — Kvaser 整理的入门文章,英文,质量高
 - CAN-FD 介绍(Bosch 白皮书): 搜 "CAN FD - The basic idea Bosch"
 
@@ -1077,15 +1077,15 @@ PC --适配器--CAN_H/L/GND-- [电机1 接口1] [电机1 接口2] -- [电机2 �
 - 达妙 Python 例程 QQ 群: 1040315086
 
 ### 本项目实战代码
-- [dm_sdk.py](dm_sdk.py) — Python ctypes 包装 DM_DeviceSDK,含完整 MIT 协议实现
-- [set_baud_5m.py](set_baud_5m.py) — 直接发 CAN 命令改电机波特率
-- [read_motor_state.py](read_motor_state.py) — 读电机所有关键寄存器
-- [test_motor_5m_mit.py](test_motor_5m_mit.py) — MIT 模式驱动电机示例
-- [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — 我们踩过的所有坑
+- [sdk.py](../../../src/dm_gripper/adapters/dm_motor/sdk.py) — Python 包装 DM_DeviceSDK,含完整 MIT 协议实现
+- [set_baud.py](../../../tools/dev/set_baud.py) — 直接发 CAN 命令改电机波特率
+- [read_params.py](../../../tools/dev/read_params.py) — 读电机所有关键寄存器
+- [canfd_mit.py](../../../examples/canfd_mit.py) — MIT 模式驱动电机示例
+- [troubleshooting.md](../../operations/troubleshooting.md) — 已验证的故障排查记录
 
 ---
 
-## 学习路径建议
+## 推荐阅读顺序
 
 按经验分阶段:
 
@@ -1095,7 +1095,7 @@ PC --适配器--CAN_H/L/GND-- [电机1 接口1] [电机1 接口2] -- [电机2 �
 
 **进阶阶段**(能解决问题):
 3. 通读 TROUBLESHOOTING.md 全部条目
-4. 用 [dm_sdk.py](dm_sdk.py) 改改 KP/KD,试出不同的运动响应
+4. 用 [sdk.py](../../../src/dm_gripper/adapters/dm_motor/sdk.py) 修改 KP/KD 并验证运动响应
 5. 学会读串口 banner、用 read_motor_state.py 验证电机状态
 
 **实战阶段**(能设计系统):

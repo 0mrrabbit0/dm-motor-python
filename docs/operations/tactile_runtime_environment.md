@@ -9,7 +9,7 @@
 | 操作系统 | Ubuntu 22.04 LTS x86_64 | 当前验证主机为 Ubuntu 22.04.5 |
 | glibc | **2.35-0ubuntu3.13**；最低 2.31 | Xense wheel 标签为 `manylinux_2_31_x86_64` |
 | CPython | **3.10.12** | 与 Xense wheel 及现有 DM `usb_class.cpython-310` ABI 一致 |
-| DM Gripper SDK | 0.2.0 | 连续触觉力位融合接口版本 |
+| DM Gripper SDK | 0.2.1 | 连续触觉力位融合接口版本 |
 | XenseSDK | **2.1.2** | 固定 CPython 3.10/Linux x86-64 wheel 和 SHA-256 |
 | NumPy | **2.2.4** | XenseSDK 2.1.2 要求 `numpy<=2.2.4` |
 | OpenCV Python | **4.12.0.88** | XenseSDK 2.1.2 允许的最高版本 |
@@ -21,7 +21,7 @@
 | GCC/G++ | **11.4.0-1ubuntu1~22.04.3** | `cypack==0.1.2` 本机构建基线 |
 | Python 开发头文件 | **3.10.12-1~22.04.16** | `python3.10-dev`，构建 `cypack` 使用 |
 
-Python 的完整传递依赖及哈希记录在 [`requirements/tactile-runtime.lock`](../requirements/tactile-runtime.lock)，达妙与千觉的统一入口为 [`requirements/dm-xense-runtime.txt`](../requirements/dm-xense-runtime.txt)，系统基线记录在 [`requirements/tactile-system.lock`](../requirements/tactile-system.lock)。XenseSDK 和 DM wheel 都使用精确文件及 SHA-256，避免解析到其他 Python ABI、平台或后续版本。
+Python 的完整传递依赖及哈希记录在 [`requirements/tactile-runtime.lock`](../../requirements/tactile-runtime.lock)，达妙与千觉的统一入口为 [`requirements/dm-xense-runtime.txt`](../../requirements/dm-xense-runtime.txt)，系统基线记录在 [`requirements/tactile-system.lock`](../../requirements/tactile-system.lock)。XenseSDK 和 DM wheel 都使用精确文件及 SHA-256，避免解析到其他 Python ABI、平台或后续版本。
 
 XenseSDK 2.1.2 依赖的 `cypack==0.1.2` 只有源码分发包，因此构建机需要 `build-essential` 和 `python3.10-dev`。正式交付时应在受控构建机上预先构建 wheel，再随交付包安装；不应让最终使用方临时联网编译。
 

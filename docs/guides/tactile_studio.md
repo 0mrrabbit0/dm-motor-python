@@ -10,15 +10,26 @@ Python 进程，GUI 不会执行阻塞 USB I/O；两者只通过逐行 JSON 事�
 
 ```bash
 python -m pip install -e '.[tactile]'
-cd studio
+cd apps/tactile_studio
 npm install
 cd ..
 ```
 
-自动检测一到两个 Xense 传感器：
+默认以只读方式观察另一个触觉程序，不打开 Xense 设备：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py --inference
+PYTHONPATH=src python examples/07_tactile_viewer.py
+```
+
+例如先运行 `10_direct_tactile_force_grasp.py`，再执行上面的命令。SDK 中的
+`Gripper.connect_tactile()` 会自动发布最新的双侧传感器状态、图像和推理输出；Viewer
+通过用户私有的 Unix Socket 订阅，停止或切换画面都不会接管设备，也不会阻塞力控采集。
+若 Viewer 先启动，它会停留在等待状态，触觉程序启动后自动接入。
+
+让 Viewer 独立拥有并自动检测一到两个 Xense 传感器：
+
+```bash
+PYTHONPATH=src python examples/07_tactile_viewer.py --direct --inference
 ```
 
 桌面启动器会探测可同时导入 XenseSDK、DM `usb_class` 和 OpenCV 的 CPython
@@ -29,7 +40,7 @@ PYTHONPATH=src python examples/07_tactile_viewer.py --inference
 
 ```bash
 PYTHONPATH=src python examples/07_tactile_viewer.py \
-  --serial LEFT_SERIAL --serial RIGHT_SERIAL --inference
+  --direct --serial LEFT_SERIAL --serial RIGHT_SERIAL --inference
 ```
 
 无需硬件的完整双通道预览：
@@ -57,9 +68,10 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 
 ## 记录、截图和快捷键
 
-样本记录仍使用 `TactileRecorder` 的逐帧安全格式。点击左下角“样本记录”或触觉场中的
-“记录样本”，默认写入 `diag_data/tactile_recordings/<时间戳>`；也可以在启动时传入
-`--record DIRECTORY`。
+直接硬件、模拟和回放模式中的样本记录仍使用 `TactileRecorder` 的逐帧安全格式。点击
+左下角“样本记录”或触觉场中的“记录样本”，默认写入
+`diag_data/tactile_recordings/<时间戳>`；也可以在启动时传入 `--record DIRECTORY`。
+共享观察模式不持有原始设备，原始样本应由正在运行的触觉控制程序负责记录。
 
 - `Space`：暂停或继续触觉画面；
 - `Ctrl+S`：保存完整应用截图到 `diag_data/tactile_screenshots`；
@@ -93,5 +105,6 @@ npm run tauri -- dev # 原生窗口 + Python 硬件引擎
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-项目的视觉 token、组件、工作区与 Tauri 原生桥分别位于 `studio/src/styles.css`、
-`studio/src/components`、`studio/src/pages` 和 `studio/src-tauri/src/lib.rs`。
+项目的视觉 token、组件、工作区与 Tauri 原生桥分别位于
+`apps/tactile_studio/src/styles.css`、`apps/tactile_studio/src/components`、
+`apps/tactile_studio/src/pages` 和 `apps/tactile_studio/src-tauri/src/lib.rs`。

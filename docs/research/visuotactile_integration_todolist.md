@@ -80,7 +80,7 @@
 
 ## 5. S2：触觉闭环控制
 
-> 控制方案：[连续触觉力位融合控制](./continuous_tactile_force_position_control.md)。
+> 控制方案：[连续触觉力位融合控制](../architecture/continuous_tactile_force_position_control.md)。
 > 正常闭合全过程使用同一条连续控制律；离散状态只承担生命周期和故障安全监督，
 > 不切换快速接近、低速接触或恒力保持控制器。
 

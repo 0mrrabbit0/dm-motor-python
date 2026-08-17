@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>环境与配置 — DM Gripper SDK 0.2.1</title><link rel="stylesheet" href="assets/styles.css"><script defer src="assets/app.js"></script></head>
+<body>
+  <a class="skip-link" href="#content">跳到正文</a>
+  <header class="site-header"><button class="nav-toggle" data-nav-toggle aria-label="打开文档导航">☰</button><a class="brand" href="index.html"><span class="brand-mark">DM</span><span class="brand-copy"><strong>Gripper SDK</strong><span>Developer Reference</span></span></a><div class="search"><input data-search type="search" placeholder="搜索类、方法、参数或示例…" aria-label="搜索 API"><span class="search-kbd">/</span><div class="search-results" data-search-results></div></div><div class="header-meta">Python SDK <strong>v0.2.1</strong></div></header>
+  <div class="doc-shell">
+    <nav class="side-nav" aria-label="文档导航">
+      <section class="nav-section"><h2 class="nav-title">开始</h2><ul class="nav-list"><li><a href="index.html">概览与快速开始</a></li><li><a href="configuration.html">环境与配置</a></li><li><a href="examples.html">示例程序</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">Python API</h2><ul class="nav-list"><li><a href="api-gripper.html">Gripper</a></li><li><a href="api-tactile.html">视触觉恒力控制</a></li><li><a href="api-types.html">结果、状态与错误</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">交付信息</h2><ul class="nav-list"><li><a href="configuration.html#compatibility">兼容性</a></li><li><a href="configuration.html#calibration">标定文件</a></li><li><a href="configuration.html#deployment">部署检查</a></li></ul></section>
+      <p class="nav-note">交付的配置包含当前硬件实测值。复制模板不会自动获得另一套硬件的触觉标定。</p>
+    </nav>
+    <main class="doc-main" id="content"><article class="article">
+      <p class="eyebrow">Deployment guide</p><h1>环境与配置</h1><p class="lead">默认部署使用独立的 <code>dm_xense</code> Conda 环境和 NVIDIA GPU 推理。一条命令安装 Python、CUDA、cuDNN、达妙 SDK、XenseSDK 与全部锁定依赖，避免污染系统 Python。</p>
+
+      <section id="compatibility"><h2>兼容性</h2><table class="compat-table"><thead><tr><th>项目</th><th>支持基线</th><th>说明</th></tr></thead><tbody><tr><td>操作系统</td><td>Ubuntu 22.04 LTS</td><td>已验证基线 22.04.5，glibc 2.35。</td></tr><tr><td>CPU</td><td>x86_64 / amd64</td><td>交付的厂商 USB 扩展仅包含此架构。</td></tr><tr><td>环境管理</td><td>Miniconda / Anaconda</td><td>安装器默认创建或更新 <code>dm_xense</code>。</td></tr><tr><td>Python</td><td>CPython 3.10.12</td><td>wheel ABI 为 <code>cp310</code>；Python 3.11/3.12 不兼容。</td></tr><tr><td>达妙适配器</td><td>DM-USB2FDCAN</td><td>仲裁域 1 Mbps，数据域 5 Mbps。</td></tr><tr><td>电机</td><td>DM-J4310-2EC</td><td>当前标定对应齿轮齿条平行夹爪。</td></tr><tr><td>触觉传感器</td><td>双千觉光子触觉</td><td>XenseSDK 2.1.2，左右序列号绑定。</td></tr><tr><td>已验证 GPU</td><td>GeForce RTX 4090 24 GB</td><td>客户机至少 8 GiB 显存；其他 GPU 型号交付前需回归。</td></tr><tr><td>NVIDIA 驱动</td><td>580.159.03 或更新</td><td><code>nvidia-smi</code> 必须正常。</td></tr><tr><td>GPU 推理</td><td>ONNX Runtime GPU 1.20.0</td><td>Conda 内 CUDA Toolkit 12.9.0、cuDNN 9.14；禁止 CPU 降级。</td></tr></tbody></table>
+        <div class="callout warning"><span class="callout-title">ABI 限制</span>当前产物是 Python 扩展 <code>.so</code>，不是可供 C/C++ 直接链接的稳定 C ABI。ARM64、Windows 或其他 Python 小版本需要单独构建。</div>
+      </section>
+
+      <section id="base-runtime"><h2>基础夹爪运行时</h2><p>目标机器永远不使用视触觉时，可以只安装体积较小的 Debian 包：</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>sha256sum -c SHA256SUMS
+sudo apt install ./packages/dm-gripper-sdk_0.2.1_amd64.deb
+python3 -c "import dm_gripper; print(dm_gripper.__version__, dm_gripper.__file__)"</code></pre></div><p>系统包会声明 <code>python3-usb</code> 和 <code>libusb-1.0-0</code>。如果版本仍为旧版且路径位于 <code>~/.local</code>，用户级 pip 包正在抢占系统包：</p><div class="code-block"><div class="code-label">Terminal · remove conflicting old SDK</div><button class="copy-code" type="button">复制</button><pre><code>python3 -m pip uninstall -y dm-gripper-sdk
+python3 -c "import dm_gripper; print(dm_gripper.__version__, dm_gripper.__file__)"</code></pre></div><div class="callout"><span class="callout-title">APT 本地文件提示</span>如果出现 <code>_apt ... Permission denied</code>，但 APT 随后完成安装，原因是用户主目录禁止 <code>_apt</code> 沙箱账户穿越；APT 已用 root 读取文件，不影响包内容或安装结果。</div><p>卸载系统包：</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>sudo apt remove dm-gripper-sdk</code></pre></div></section>
+
+      <section id="tactile-runtime"><h2>视触觉 GPU 运行环境</h2><p>完整视触觉 SDK 的正式路线是独立 Conda 环境 + NVIDIA GPU。安装器使用 <code>requirements/tactile-runtime.lock</code> 的精确版本与哈希安装 XenseSDK 2.1.2、ONNX Runtime GPU 1.20.0、PyUSB 及其 Python 依赖；CUDA 与 cuDNN 也锁定在同一环境。</p>
+        <h3>第一步：准备客户机系统</h3><p>由客户机管理员安装 NVIDIA 驱动 580.159.03 或更新版本，并安装 Miniconda 或 Anaconda。系统不需要单独提供 <code>/usr/local/cuda-12.9</code>；安装器会把 CUDA Toolkit 12.9.0 和 cuDNN 9.14.0.64 安装到 <code>dm_xense</code>。</p><div class="callout warning"><span class="callout-title">GPU 前提</span><code>nvidia-smi</code> 必须正常，且至少有一张 8 GiB 显存的 NVIDIA GPU。安装器不会安装或修改内核驱动。</div><div class="code-block"><div class="code-label">Terminal · acceptance check</div><button class="copy-code" type="button">复制</button><pre><code>nvidia-smi
+conda --version</code></pre></div>
+
+        <h3>第二步：一键安装完整环境</h3><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>cd dm-gripper-sdk-0.2.1
+sha256sum -c SHA256SUMS
+./install.sh
+
+./run.sh -c "import dm_gripper, xensesdk, onnxruntime; print(dm_gripper.__version__, onnxruntime.get_available_providers())"</code></pre></div>
+        <p>不要使用 <code>sudo</code>。<code>./run.sh</code> 会自动在 <code>dm_xense</code> 中运行并设置 GPU 动态库路径，无需手工激活；也可以执行 <code>conda activate dm_xense</code> 后使用环境内的 <code>python</code>。首次安装需要访问 Conda 与 Python 包源。</p>
+        <div class="callout success"><span class="callout-title">GPU 强制验收</span>安装成功时 provider 列表必须包含 <code>CUDAExecutionProvider</code>。安装器还会实际加载 ONNX Runtime CUDA provider 动态库；只出现 <code>CPUExecutionProvider</code> 会直接判定失败。</div>
+        <div class="callout"><span class="callout-title">XenseSDK 发布边界</span>交付目录锁定并安装千觉正式发布的 XenseSDK 2.1.2，但不把千觉软件包复制进 DM wheel 或 Debian 包。</div>
+      </section>
+
+      <section id="calibration"><h2>夹爪标定</h2><p><code>configs/gripper_calibration.json</code> 是可替换的外部设备配置，不会嵌入 wheel。更换电机后只需替换该文件：</p><div class="code-block"><div class="code-label">JSON</div><pre><code>{
+  "angle_close": 0.0,
+  "angle_open": 7.780956740672924,
+  "stroke_mm": null
+}</code></pre></div><ul><li><code>angle_close</code>：完全闭合电机角。</li><li><code>angle_open</code>：完全张开电机角。</li><li><code>stroke_mm</code>：真实全开宽度；当前未填写，因此百分比控制有效，毫米开口状态返回 <code>None</code>。</li></ul><p>通过 <code>Gripper(calib_path="...")</code> 或 <code>DM_GRIPPER_CALIBRATION</code> 显式选择当前电机的标定。替换已签名交付目录中的配置后应重新生成该目录的完整性校验文件。</p></section>
+
+      <section id="tactile-config"><h2>触觉配置</h2><p><code>configs/tactile_control.json</code> 是当前左右传感器序列号绑定的已验证配置。模板用于另一套传感器开始标定，不能把 <code>validated</code> 手工改为 <code>true</code> 代替实际校准。</p><div class="code-block"><div class="code-label">JSON · structure</div><pre><code>{
+  "schema_version": 1,
+  "left": { "serial_number": "LEFT_SENSOR_SERIAL", "validated": false, ... },
+  "right": { "serial_number": "RIGHT_SENSOR_SERIAL", "validated": false, ... },
+  "controller": { ... },
+  "direct_force": { ... }
+}</code></pre></div></section>
+
+      <section id="direct-force"><h2>DirectForceControllerConfig</h2><p>这些参数描述同一条连续变阻尼导纳控制律。应用层通常只设置目标力；修改下表参数属于机构级调试，需要重新做硬件回归。</p><table class="field-table"><thead><tr><th>字段</th><th>当前交付值</th><th>作用</th></tr></thead><tbody><tr><td>force_gain_pct_s2_per_n</td><td class="type">400.0</td><td>力误差到闭合加速度的增益。</td></tr><tr><td>free_damping_s_inv</td><td class="type">1.0</td><td>自由空间阻尼，决定快速探索速度建立。</td></tr><tr><td>contact_damping_s_inv</td><td class="type">10.0</td><td>随接触力连续增加的阻尼，兼顾稳定和外力柔顺回退。</td></tr><tr><td>force_rate_damping_per_n</td><td class="type">0.25</td><td>仅在触觉力快速上升时增加制动；受力下降时不阻碍回退。</td></tr><tr><td>max_close_speed_pct_s</td><td class="type">60.0</td><td>连续控制律最大闭合速度。</td></tr><tr><td>max_open_speed_pct_s</td><td class="type">30.0</td><td>连续控制律最大张开/受力回退速度。</td></tr><tr><td>motor_kp / motor_kd</td><td class="type">2.48 / 0.40</td><td>底层 MIT 位置刚度与速度阻尼。</td></tr><tr><td>motor_torque_limit_nm</td><td class="type">0.40</td><td>直接力控固定电机转矩上限。</td></tr><tr><td>slip_target_multiplier</td><td class="type">2.0</td><td>启用防滑时自适应目标力相对调用目标的上限倍率。</td></tr><tr><td>slip_motion_gate_pct_s</td><td class="type">1.0</td><td>过滤夹爪自身运动造成的标记运动假象。</td></tr></tbody></table></section>
+
+      <section id="deployment"><h2>部署检查</h2><ol><li>运行 <code>sha256sum -c SHA256SUMS</code>，所有文件必须为 <code>OK</code>。</li><li>运行 <code>./install.sh</code>，确认每项验证显示 <code>[OK]</code>。</li><li>运行 <code>./run.sh -c "import dm_gripper, xensesdk; print(dm_gripper.__version__, dm_gripper.__file__)"</code>，确认版本为 0.2.1 且路径位于 <code>dm_xense</code>。</li><li>连接 DM-USB2FDCAN 后运行位置示例，检查 0%/100% 方向正确。</li><li>运行触觉标定/监视示例，核对左右序列号和法向轴。</li><li>先用低目标力运行连续恒力示例，再逐步提高到任务所需值。</li><li>生产程序捕获 <code>TactileControlError</code>、<code>KeyboardInterrupt</code>，并在退出路径调用 <code>stop_tactile()</code> 或 <code>close()</code>。</li></ol></section>
+      <footer class="doc-footer">DM Gripper SDK 0.2.1 · Environment and configuration</footer>
+    </article></main>
+    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">环境与配置</h2><a href="#compatibility">兼容性</a><a href="#base-runtime">基础运行时</a><a href="#tactile-runtime">视触觉运行时</a><a href="#calibration">夹爪标定</a><a href="#tactile-config">触觉配置</a><a href="#direct-force">控制参数</a><a href="#deployment">部署检查</a></aside>
+  </div>
+</body></html>

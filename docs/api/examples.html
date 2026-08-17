@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>示例程序 — DM Gripper SDK 0.2.1</title><link rel="stylesheet" href="assets/styles.css"><script defer src="assets/app.js"></script></head>
+<body>
+  <a class="skip-link" href="#content">跳到正文</a>
+  <header class="site-header"><button class="nav-toggle" data-nav-toggle aria-label="打开文档导航">☰</button><a class="brand" href="index.html"><span class="brand-mark">DM</span><span class="brand-copy"><strong>Gripper SDK</strong><span>Developer Reference</span></span></a><div class="search"><input data-search type="search" placeholder="搜索类、方法、参数或示例…" aria-label="搜索 API"><span class="search-kbd">/</span><div class="search-results" data-search-results></div></div><div class="header-meta">Python SDK <strong>v0.2.1</strong></div></header>
+  <div class="doc-shell">
+    <nav class="side-nav" aria-label="文档导航">
+      <section class="nav-section"><h2 class="nav-title">开始</h2><ul class="nav-list"><li><a href="index.html">概览与快速开始</a></li><li><a href="configuration.html">环境与配置</a></li><li><a href="examples.html">示例程序</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">Python API</h2><ul class="nav-list"><li><a href="api-gripper.html">Gripper</a></li><li><a href="api-tactile.html">视触觉恒力控制</a></li><li><a href="api-types.html">结果、状态与错误</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">交付信息</h2><ul class="nav-list"><li><a href="configuration.html#compatibility">兼容性</a></li><li><a href="configuration.html#calibration">标定文件</a></li><li><a href="configuration.html#deployment">部署检查</a></li></ul></section>
+      <p class="nav-note">所有命令均在交付目录根部运行。先执行一次 <code>./install.sh</code>，此后通过 <code>./run.sh</code> 自动使用固定的 <code>dm_xense</code> 环境。</p>
+    </nav>
+    <main class="doc-main" id="content"><article class="article">
+      <p class="eyebrow">Runnable examples</p><h1>示例程序</h1><p class="lead">交付目录只包含面向使用方的正式示例。测试、台架辨识工具、原始 CAN 探针和 Studio 开发代码不进入 SDK。</p>
+      <div class="callout warning"><span class="callout-title">运行前</span>示例会真实驱动夹爪。先确认急停可用、运动路径无障碍，且只有当前进程占用 DM-USB2FDCAN。</div>
+
+      <section id="position"><h2>基础控制</h2>
+        <h3>01 · 位置控制</h3><p>打开到指定百分比、等待到位并读取状态。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/01_position_control.py</code></pre></div>
+        <h3>02 · 转矩限幅位置控制</h3><p>展示 <code>set_position(..., force_limit=...)</code> 的电机转矩限幅模式。它不读取触觉力。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/02_force_limited_grip.py</code></pre></div>
+        <h3>03–05 · 状态、转矩与键盘开合</h3><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/03_monitor_state.py
+./run.sh examples/04_torque_control.py
+./run.sh examples/05_keyboard_position_control.py</code></pre></div>
+      </section>
+
+      <section id="calibration"><h2>触觉准备</h2><h3>06 · 触觉力校准</h3><p>只连接 Xense 设备，完成无接触零偏采集、法向响应检查并生成序列号绑定的配置；不会驱动 DM 电机。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/06_tactile_force_calibration.py \
+  --left LEFT_SENSOR_SERIAL \
+  --right RIGHT_SENSOR_SERIAL \
+  --output configs/tactile_control.json</code></pre></div><p>传感器已使用出厂 <code>ForceResultant</code> 标定时，无需 4000 N 或其他外部已知载荷。需要可溯源绝对力精度时再使用程序提供的已知载荷选项。</p></section>
+
+      <section id="force-grasp"><h2>连续恒力抓取</h2><h3>07 · 未知宽度恒力抓取</h3><p>自由空间快速闭合，接触后维持指定每指平均力。物体在夹持中形变或突然撤走时，控制器保持同一连续会话。程序默认从已验证配置读取左右序列号。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/07_direct_tactile_force_grasp.py \
+  --config configs/tactile_control.json \
+  --force 0.30 \
+  --timeout 30</code></pre></div><p>需要防滑适配时追加 <code>--slip-control</code>。</p></section>
+
+      <section id="dynamic-target"><h2>动态修改目标力</h2><h3>08 · 运行中调整目标力</h3><p>这是 0.2.0 新增的集成示例。首次抓取成功后，按 <code>+</code>/<code>-</code> 调整目标力、按 <code>r</code> 恢复初始值、按 <code>q</code> 或 Ctrl+C 停止。控制器不会在每次更新时重新搜索接触。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/08_dynamic_force_target.py \
+  --config configs/tactile_control.json \
+  --force 0.30 \
+  --step 0.05 \
+  --minimum 0.05 \
+  --maximum 1.50</code></pre></div></section>
+
+      <section id="tweezer"><h2>弹性镊子操作</h2><h3>09 · 小力防滑保持与闭合</h3><p>先以小目标力夹住处于张开状态的镊子；按 <code>c</code> 提高目标力使镊子闭合，按 <code>o</code> 回到小保持力，使镊子依靠自身弹性张开，同时不从夹爪中滑落。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/09_tactile_tweezer_control.py \
+  --config configs/tactile_control.json \
+  --open-force 0.10 \
+  --close-force 1.20</code></pre></div><p><code>--close-force</code> 必须按具体镊子弹簧刚度调整。程序退出时生成 CSV 和 SVG 诊断曲线，便于判断目标力是否已达到，以及闭合不足来自目标设定还是机械行程。</p></section>
+
+      <section id="admittance"><h2>场景导纳参数</h2><h3>10 · 预设与参数覆盖</h3><p>连接传感器后、开始抓取前选择 <code>default</code>、<code>delicate</code> 或 <code>tweezer</code> 预设，并可覆盖任意公开外环参数。程序会打印 JSON 加载值与最终会话值。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/10_admittance_configuration.py \
+  --config configs/tactile_control.json \
+  --profile delicate \
+  --contact-damping 16.0 \
+  --force 0.15</code></pre></div><p>该设置不写回配置文件，也不会修改电机增益或转矩上限。</p></section>
+
+      <section id="integration"><h2>集成顺序</h2><ol><li>先运行 01，确认开合方向和当前机械标定。</li><li>运行 06，确认左右传感器序列号和力方向。</li><li>用较低目标力运行 07，验证连续恒力与 Ctrl+C 退出。</li><li>运行 08，验证上层程序能在线修改目标。</li><li>使用 10 选择应用导纳参数，最后运行 09 或自行编写策略。</li></ol></section>
+      <footer class="doc-footer">DM Gripper SDK 0.2.1 · Runnable examples</footer>
+    </article></main>
+    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">示例</h2><a href="#position">基础控制</a><a href="#calibration">触觉准备</a><a href="#force-grasp">恒力抓取</a><a href="#dynamic-target">动态目标</a><a href="#tweezer">镊子操作</a><a href="#admittance">导纳参数</a><a href="#integration">集成顺序</a></aside>
+  </div>
+</body></html>

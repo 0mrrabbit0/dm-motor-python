@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>结果、状态与错误 — DM Gripper SDK 0.2.1</title><link rel="stylesheet" href="assets/styles.css"><script defer src="assets/app.js"></script></head>
+<body>
+  <a class="skip-link" href="#content">跳到正文</a>
+  <header class="site-header"><button class="nav-toggle" data-nav-toggle aria-label="打开文档导航">☰</button><a class="brand" href="index.html"><span class="brand-mark">DM</span><span class="brand-copy"><strong>Gripper SDK</strong><span>Developer Reference</span></span></a><div class="search"><input data-search type="search" placeholder="搜索类、方法、参数或示例…" aria-label="搜索 API"><span class="search-kbd">/</span><div class="search-results" data-search-results></div></div><div class="header-meta">Python SDK <strong>v0.2.1</strong></div></header>
+  <div class="doc-shell">
+    <nav class="side-nav" aria-label="文档导航">
+      <section class="nav-section"><h2 class="nav-title">开始</h2><ul class="nav-list"><li><a href="index.html">概览与快速开始</a></li><li><a href="configuration.html">环境与配置</a></li><li><a href="examples.html">示例程序</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">Python API</h2><ul class="nav-list"><li><a href="api-gripper.html">Gripper</a></li><li><a href="api-tactile.html">视触觉恒力控制</a></li><li><a href="api-types.html">结果、状态与错误</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">交付信息</h2><ul class="nav-list"><li><a href="configuration.html#compatibility">兼容性</a></li><li><a href="configuration.html#calibration">标定文件</a></li><li><a href="configuration.html#deployment">部署检查</a></li></ul></section>
+      <p class="nav-note">结果和状态对象均为不可变 dataclass，可安全地跨线程读取。</p>
+    </nav>
+    <main class="doc-main" id="content"><article class="article">
+      <p class="eyebrow">Python API · Data model</p><h1>结果、状态与错误</h1><p class="lead">恒力控制的首次获取结果、连续运行快照、阶段枚举和稳定错误码。公开类型可直接从 <code>dm_gripper</code> 导入。</p>
+
+      <section id="admittance-config"><h2>AdmittanceConfig</h2><div class="member-head"><div class="member-kind">Frozen dataclass</div><div class="signature">AdmittanceConfig(mass=0.05, force_gain=400.0, free_damping=1.0,
+                 contact_damping=10.0, force_rate_damping=0.25,
+                 force_rate_filter_time=0.04, max_close_speed=60.0,
+                 max_open_speed=30.0)</div></div>
+        <p><code>get_admittance_config()</code> 与 <code>configure_admittance()</code> 使用的不可变外环参数快照。所有值必须有限且为正；闭合和张开速度分别不超过 100 与 60 %/s。</p>
+      </section>
+
+      <section id="admittance-profile"><h2>AdmittanceProfile</h2><table class="field-table"><thead><tr><th>值</th><th>用途</th><th>说明</th></tr></thead><tbody><tr><td>DEFAULT</td><td><code>default</code></td><td>正式默认连续恒力参数。</td></tr><tr><td>DELICATE</td><td><code>delicate</code></td><td>较低增益、较高阻尼和较低速度的脆弱物体起点。</td></tr><tr><td>TWEEZER</td><td><code>tweezer</code></td><td>面向弹性工具的较高接触阻尼起点。</td></tr></tbody></table><div class="callout"><span class="callout-title">调试起点</span>预设用于缩短调参过程，不替代对实际物体、目标力和机构的验证。</div></section>
+
+      <section id="slip-control-config"><h2>SlipControlConfig</h2><div class="member-head"><div class="member-kind">Frozen dataclass</div><div class="signature">SlipControlConfig(target_multiplier=2.0, motion_gate=1.0,
+                 persistence=0.25, probability_threshold=0.70)</div></div><p>滑移目标倍率、允许判定滑移的夹爪最大自运动速度（%/s）、滑移持续时间（s）和动态滑移概率阈值。该对象与导纳参数相互独立。</p></section>
+
+      <section id="force-grasp-result"><h2>ForceGraspResult</h2><div class="member-head"><div class="member-kind">Frozen dataclass</div><div class="signature">ForceGraspResult(success, reason, elapsed_s, requested_force_n, actual_force_n,
+                 left_force_n, right_force_n, actual_opening_pct, contact_cycle)</div></div>
+        <p><code>grasp_force()</code> 首次力获取阶段的终止结果。成功结果不表示后台控制已停止。</p>
+        <table class="field-table"><thead><tr><th>字段</th><th>类型</th><th>语义</th></tr></thead><tbody>
+          <tr><td>success</td><td class="type">bool</td><td>首次稳定目标力是否已建立。</td></tr><tr><td>reason</td><td class="type">str</td><td>机器可读的结束原因，例如 <code>target_force_reached</code> 或 <code>timeout</code>。</td></tr><tr><td>elapsed_s</td><td class="type">float</td><td>从启动到结果的耗时，秒。</td></tr><tr><td>requested_force_n</td><td class="type">float</td><td>请求的每指目标力。</td></tr><tr><td>actual_force_n</td><td class="type">float</td><td>结果时的双指平均控制力。</td></tr><tr><td>left_force_n</td><td class="type">float</td><td>左指法向力。</td></tr><tr><td>right_force_n</td><td class="type">float</td><td>右指法向力。</td></tr><tr><td>actual_opening_pct</td><td class="type">float</td><td>结果时开口百分比。</td></tr><tr><td>contact_cycle</td><td class="type">int</td><td>当前接触周期计数；物体撤走后重新接触会递增。</td></tr>
+        </tbody></table>
+      </section>
+
+      <section id="tactile-control-state"><h2>TactileControlState</h2><div class="member-head"><div class="member-kind">Frozen dataclass</div><div class="signature">TactileControlState</div></div><p><code>get_force_state()</code> 返回的当前控制快照。未连接时也会返回一个默认状态对象。</p>
+        <h3>连接与生命周期</h3><table class="field-table"><thead><tr><th>字段</th><th>类型</th><th>语义</th></tr></thead><tbody><tr><td>connected</td><td class="type">bool</td><td>双传感器服务是否已连接。</td></tr><tr><td>lifecycle</td><td class="type">TactileControlLifecycle</td><td><code>disabled</code>、<code>active</code>、<code>releasing</code> 或 <code>fault</code>。</td></tr><tr><td>active</td><td class="type">bool</td><td>控制命令是否正在后台执行。</td></tr><tr><td>control_kind</td><td class="type">str</td><td>当前控制类型；直接恒力控制为相应内部标识，未运行时为 <code>none</code>。</td></tr><tr><td>direct_force_phase</td><td class="type">DirectForcePhase</td><td><code>idle</code>、<code>continuous_admittance</code> 或 <code>stopped</code>。</td></tr><tr><td>contact_cycle</td><td class="type">int</td><td>连续会话内的接触周期计数。</td></tr></tbody></table>
+        <h3>力与运动</h3><table class="field-table"><thead><tr><th>字段</th><th>类型</th><th>语义</th></tr></thead><tbody><tr><td>target_force_n</td><td class="type">float | None</td><td>调用方设置的每指目标力。</td></tr><tr><td>adaptive_force_n</td><td class="type">float | None</td><td>考虑滑移自适应后的实时目标力。</td></tr><tr><td>control_force_n</td><td class="type">float</td><td>左右指法向力的控制聚合值。</td></tr><tr><td>left_force_n / right_force_n</td><td class="type">float</td><td>左右指法向力。</td></tr><tr><td>force_error_n</td><td class="type">float | None</td><td>目标力减控制力。</td></tr><tr><td>actual_opening_pct</td><td class="type">float | None</td><td>当前开口百分比。</td></tr><tr><td>actual_opening_mm</td><td class="type">float | None</td><td>仅在标定包含真实 <code>stroke_mm</code> 时可用。</td></tr><tr><td>close_speed_pct_s</td><td class="type">float</td><td>带方向开合速度，正值表示闭合。</td></tr><tr><td>force_reached</td><td class="type">bool</td><td>是否满足稳定力判据。</td></tr></tbody></table>
+        <h3>诊断与安全</h3><table class="field-table"><thead><tr><th>字段</th><th>类型</th><th>语义</th></tr></thead><tbody><tr><td>slip_probability</td><td class="type">float</td><td>融合后的滑移概率，范围 0–1。</td></tr><tr><td>tactile_age_ms</td><td class="type">float | None</td><td>最新触觉对的年龄。</td></tr><tr><td>pair_delta_ms</td><td class="type">float | None</td><td>左右帧时间差。</td></tr><tr><td>torque_command_nm</td><td class="type">float</td><td>当前电机转矩参考。</td></tr><tr><td>motor_torque_limit_nm</td><td class="type">float</td><td>配置的直接力控电机转矩上限。</td></tr><tr><td>actual_motor_torque_nm</td><td class="type">float</td><td>电机反馈转矩。</td></tr><tr><td>constraint_active</td><td class="type">bool</td><td>是否有控制约束正在限制输出。</td></tr><tr><td>active_limit</td><td class="type">str | None</td><td>当前活动限制的名称。</td></tr><tr><td>terminal_reason</td><td class="type">str | None</td><td>最近一次控制终止原因。</td></tr><tr><td>fault</td><td class="type">str | None</td><td>活动故障描述。</td></tr></tbody></table>
+      </section>
+
+      <section id="direct-force-phase"><h2>DirectForcePhase</h2><table class="field-table"><thead><tr><th>值</th><th>说明</th><th>备注</th></tr></thead><tbody><tr><td>IDLE</td><td><code>idle</code></td><td>尚未启动直接力控。</td></tr><tr><td>CONTINUOUS</td><td><code>continuous_admittance</code></td><td>同一连续导纳律处理自由运动、接触、保持和重新接触；它不是接触状态机。</td></tr><tr><td>STOPPED</td><td><code>stopped</code></td><td>命令已终止或被调用方停止。</td></tr></tbody></table></section>
+
+      <section id="error-codes"><h2>TactileControlError</h2><div class="member-head"><div class="member-kind">Exception</div><div class="signature">TactileControlError(code: TactileControlErrorCode, message: str)</div></div><p><code>code</code> 是稳定的枚举值；<code>str(exc)</code> 是供操作员诊断的详细消息。</p>
+        <table class="field-table"><thead><tr><th>错误码</th><th>含义</th><th>建议动作</th></tr></thead><tbody><tr><td>not_connected</td><td>尚未连接触觉服务。</td><td>先调用 <code>connect_tactile()</code>。</td></tr><tr><td>already_active</td><td>已有控制命令活动。</td><td>更新目标力或先停止当前命令。</td></tr><tr><td>invalid_config</td><td>JSON 缺失、格式或字段非法。</td><td>使用交付模板并检查路径。</td></tr><tr><td>uncalibrated</td><td>一个或两个传感器未验证。</td><td>运行触觉力标定示例。</td></tr><tr><td>invalid_argument</td><td>调用参数非法。</td><td>检查力、超时与策略值。</td></tr><tr><td>sensor_mismatch</td><td>设备序列号与配置不符。</td><td>修正左右序列号或重新标定。</td></tr><tr><td>sensor_timeout</td><td>等待触觉帧超时。</td><td>检查 USB、Xense 进程占用与推理状态。</td></tr><tr><td>sensor_desync</td><td>左右帧时间差超限。</td><td>检查系统负载和相机链路。</td></tr><tr><td>motor_fault</td><td>电机报告故障。</td><td>停止控制并读取电机错误码。</td></tr><tr><td>control_fault</td><td>控制线程异常。</td><td>停止并保存日志。</td></tr><tr><td>timeout</td><td>首次目标力获取超时。</td><td>检查物体是否在行程内及目标力是否可达。</td></tr><tr><td>no_contact</td><td>未建立有效接触。</td><td>检查触觉朝向和机械行程。</td></tr><tr><td>force_unreachable</td><td>在当前能力范围内无法达到目标。</td><td>降低目标或复核控制配置。</td></tr><tr><td>regrasp_required</td><td>需要上层重新规划抓取。</td><td>释放、调整物体或姿态后重试。</td></tr><tr><td>grasp_infeasible</td><td>当前几何或约束下抓取不可行。</td><td>调整接触布局。</td></tr><tr><td>cancelled</td><td>命令被主动取消。</td><td>通常无需恢复。</td></tr></tbody></table>
+      </section>
+      <footer class="doc-footer">DM Gripper SDK 0.2.1 · Results, states and errors</footer>
+    </article></main>
+    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">数据类型</h2><a href="#admittance-config">AdmittanceConfig</a><a href="#admittance-profile">AdmittanceProfile</a><a href="#slip-control-config">SlipControlConfig</a><a href="#force-grasp-result">ForceGraspResult</a><a href="#tactile-control-state">TactileControlState</a><a href="#direct-force-phase">DirectForcePhase</a><a href="#error-codes">错误码</a></aside>
+  </div>
+</body></html>

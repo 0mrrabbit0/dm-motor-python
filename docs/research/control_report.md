@@ -1,7 +1,7 @@
 # DM4310 丝杠夹爪控制算法技术报告
 
 > **版本**: v0.3.0 | **日期**: 2026-06-05 | **硬件**: DM-J4310-2EC + 丝杠连杆夹爪  
-> **概述文档**: [gripper_design.md](gripper_design.md) | **代码**: [src/dm_motor/gripper.py](../src/dm_motor/gripper.py)
+> **概述文档**: [gripper_design.md](../guides/gripper_design.md) | **代码**: [controller.py](../../src/dm_gripper/adapters/dm_motor/controller.py)
 
 ---
 
@@ -130,7 +130,7 @@ $$K_d + F_v > \frac{\partial F_{Stribeck}}{\partial v}\bigg|_{v \approx 0}$$
 
 ### 2.3 实验验证
 
-使用 `tools/diagnose_gripper.py` 进行 7 组对照实验（每组 3 秒，200Hz 采样）：
+使用 `tools/dev/diagnose_gripper.py` 进行 7 组对照实验（每组 3 秒，200Hz 采样）：
 
 | 测试条件 | pos p2p (rad) | vel RMS (rad/s) | FFT 峰值 (Hz) | LPC 检测 | 结论 |
 |----------|--------------|----------------|---------------|----------|------|
@@ -150,7 +150,7 @@ $$K_d + F_v > \frac{\partial F_{Stribeck}}{\partial v}\bigg|_{v \approx 0}$$
 
 ### 2.4 Kp 稳定性边界
 
-使用 `tools/find_stable_kp.py` 扫描 Kp = 1 ~ 15（$K_d = 2.0$，200Hz）：
+使用 `tools/dev/find_stable_kp.py` 扫描 Kp = 1 ~ 15（$K_d = 2.0$，200Hz）：
 
 ```
    Kp |      p2p |      std | vel_chg/s | Result
@@ -648,7 +648,7 @@ enable() → 5次发送0xFC → 等待100ms → 100周期纯阻尼(Kp=0,Kd=2) �
 
 ### 12.1 振荡诊断对照表
 
-7 组测试（`tools/diagnose_gripper.py`），每组 3 秒 200Hz 采样：
+7 组测试（`tools/dev/diagnose_gripper.py`），每组 3 秒 200Hz 采样：
 
 | # | 条件 | pos p2p (rad) | vel RMS (rad/s) | 振荡 |
 |---|------|--------------|----------------|------|
@@ -662,7 +662,7 @@ enable() → 5次发送0xFC → 等待100ms → 100周期纯阻尼(Kp=0,Kd=2) �
 
 ### 12.2 轨迹跟踪波形
 
-使用 `tools/plot_tracking.py` 采集（最终版本，含所有优化）：
+使用 `tools/dev/plot_tracking.py` 采集（最终版本，含所有优化）：
 
 - **小行程 40%→60%**：位置和速度完全平滑，力矩纹波 <0.05 Nm
 - **大行程 10%→90%**：位置平滑，速度轻微纹波 <0.5 rad/s，物理无感振动

@@ -12,9 +12,11 @@ M * dv/dt + D(F, dF/dt) * v = Kf * (F_target - F)
 dx_reference/dt = v
 ```
 
-`v > 0` 表示闭合。`D` 随接触力和正向力变化率连续增大，因此自由空间快速闭合，接触
-时自动增加阻尼；力高于目标时 `v` 自然变为负值。物体撤走后 `F` 回到零，下一触觉帧
-直接恢复闭合，不存在接触丢失确认或重新搜索阶段。
+`v > 0` 表示闭合。`D` 随接触程度和力变化率绝对值连续增大，因此自由空间快速闭合，
+接触时自动增加阻尼；力高于目标时 `v` 自然变为负值。接触权重还连续收缩速度与加速度
+范围，换向时先制动到零，避免内层 MIT 速度项在正反力矩上限间切换。接触权重快速进入、
+按时间常数连续释放；物体撤走后闭合速度限制随权重衰减立即开始恢复，不存在接触丢失
+确认或重新搜索阶段。
 
 夹爪位置只作为导纳积分状态和标定机械边界，不是物体宽度目标。内层由达妙 MIT
 位置—速度环跟踪参考，并使用固定设备力矩限幅。
@@ -48,6 +50,62 @@ with Gripper() as gripper:
 
 完整实机示例见 `examples/10_direct_tactile_force_grasp.py`。
 
+## 导纳参数接口
+
+连接触觉传感器后、开始抓取前，可以选择预设并覆盖个别参数：
+
+```python
+from dm_gripper import AdmittanceProfile
+
+gripper.connect_tactile(
+    "OG001765",
+    "OG001764",
+    config_path="tactile_control.json",
+)
+configured = gripper.configure_admittance(
+    AdmittanceProfile.DELICATE,
+    contact_damping=16.0,
+    max_close_speed=30.0,
+)
+print(configured)
+```
+
+`profile=None` 时，未指定的参数保留 JSON 中的当前值；选择 `default`、`delicate`
+或 `tweezer` 时，未指定参数来自对应预设。设置仅在本次触觉连接中生效，不写回 JSON。
+任何触觉抓取或释放正在运行时，修改都会以 `ALREADY_ACTIVE` 拒绝，避免控制律中途跳变。
+
+可使用 `get_admittance_config()` 查询当前不可变快照。公开参数只影响外层导纳控制，
+不会修改电机 `Kp`、`Kd` 或转矩上限。
+
+| API 参数 | 单位 | 内部配置项 | 作用 |
+| --- | --- | --- | --- |
+| `mass` | — | `admittance_mass` | 虚拟质量；减小会提高响应速度，也会降低振荡裕量 |
+| `force_gain` | %/(s²·N) | `force_gain_pct_s2_per_n` | 力误差到虚拟加速度的增益 |
+| `free_damping` | 1/s | `free_damping_s_inv` | 无接触闭合时的阻尼 |
+| `contact_damping` | 1/s | `contact_damping_s_inv` | 接触程度增加后连续加入的阻尼 |
+| `force_rate_damping` | 1/N | `force_rate_damping_per_n` | 受力快速上升时的附加制动 |
+| `force_rate_filter_time` | s | `force_rate_filter_time_constant_s` | 力变化率滤波时间常数 |
+| `max_close_speed` | %/s | `max_close_speed_pct_s` | 闭合速度上限 |
+| `max_open_speed` | %/s | `max_open_speed_pct_s` | 柔顺回退速度上限 |
+
+完整示例见 `examples/13_admittance_configuration.py`。
+
+## 滑移参数接口
+
+滑移过滤与导纳调参分离：
+
+```python
+gripper.configure_slip_control(
+    target_multiplier=1.5,
+    motion_gate=0.8,
+    persistence=0.35,
+    probability_threshold=0.75,
+)
+print(gripper.get_slip_control_config())
+```
+
+该设置同样只允许在触觉控制空闲时修改，并且只在当前连接中生效。
+
 ## `grasp_force`
 
 ```python
@@ -63,7 +121,7 @@ gripper.grasp_force(
 | 参数 | 单位 | 含义 |
 | --- | --- | --- |
 | `target_force_n` | N/指 | 左右触觉法向力的平均目标，必须大于 0 |
-| `slip_control` | bool | 根据滑移概率连续提高内部目标；默认关闭 |
+| `slip_control` | bool | 稳定接触且夹爪低速时，根据持续的动态标记滑移提高内部目标；默认关闭 |
 | `tactile_failure_policy` | — | 触觉采集或推理故障时选择 `release` 或 `hold` |
 | `timeout_s` | s | 等待首次稳定达到目标力的期限；成功后的后台控制不受影响 |
 
@@ -96,13 +154,16 @@ state = gripper.get_force_state()
 | `force_gain_pct_s2_per_n` | %/(s²·N) | 力误差到虚拟加速度的增益 |
 | `free_damping_s_inv` | 1/s | 自由空间阻尼 |
 | `contact_damping_s_inv` | 1/s | 随接触程度连续加入的阻尼 |
-| `force_rate_damping_per_n` | 1/N | 力快速上升时增加的制动阻尼 |
+| `force_rate_damping_per_n` | 1/N | 力快速上升时增加制动阻尼；受力下降和回退不额外阻尼 |
 | `force_rate_filter_time_constant_s` | s | 力变化率滤波时间常数 |
-| `max_close_speed_pct_s` | %/s | 连续控制的闭合速度饱和值 |
-| `max_open_speed_pct_s` | %/s | 连续控制的开向速度饱和值 |
+| `max_close_speed_pct_s` | %/s | 连续控制律闭合速度上限 |
+| `max_open_speed_pct_s` | %/s | 连续控制律张开/受力回退速度上限 |
 | `motor_kp` / `motor_kd` | — | 达妙 MIT 内层位置—速度增益 |
 | `motor_torque_limit_nm` | N·m | 固定设备执行力矩限幅，不是对象力错误门禁 |
 | `slip_target_multiplier` | — | 启用滑移控制时内部目标力的倍率上限 |
+| `slip_motion_gate_pct_s` | %/s | 允许滑移增力时的最大夹爪运动速度 |
+| `slip_persistence_s` | s | 动态滑移必须连续存在的时间 |
+| `slip_probability_threshold` | — | 动态标记滑移触发阈值 |
 
 R0 辨识可以用于审计机构能力和选择固定电机力矩限幅，但不是运行使能条件。运行时只保留
 标定机械边界、电机力矩限幅和通信/触觉看门狗。

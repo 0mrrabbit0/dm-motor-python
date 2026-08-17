@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Gripper — DM Gripper SDK 0.2.1</title><link rel="stylesheet" href="assets/styles.css"><script defer src="assets/app.js"></script></head>
+<body>
+  <a class="skip-link" href="#content">跳到正文</a>
+  <header class="site-header"><button class="nav-toggle" data-nav-toggle aria-label="打开文档导航">☰</button><a class="brand" href="index.html"><span class="brand-mark">DM</span><span class="brand-copy"><strong>Gripper SDK</strong><span>Developer Reference</span></span></a><div class="search"><input data-search type="search" placeholder="搜索类、方法、参数或示例…" aria-label="搜索 API"><span class="search-kbd">/</span><div class="search-results" data-search-results></div></div><div class="header-meta">Python SDK <strong>v0.2.1</strong></div></header>
+  <div class="doc-shell">
+    <nav class="side-nav" aria-label="文档导航">
+      <section class="nav-section"><h2 class="nav-title">开始</h2><ul class="nav-list"><li><a href="index.html">概览与快速开始</a></li><li><a href="configuration.html">环境与配置</a></li><li><a href="examples.html">示例程序</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">Python API</h2><ul class="nav-list"><li><a href="api-gripper.html">Gripper</a></li><li><a href="api-tactile.html">视触觉恒力控制</a></li><li><a href="api-types.html">结果、状态与错误</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">交付信息</h2><ul class="nav-list"><li><a href="configuration.html#compatibility">兼容性</a></li><li><a href="configuration.html#calibration">标定文件</a></li><li><a href="configuration.html#deployment">部署检查</a></li></ul></section>
+      <p class="nav-note">公开入口：<code>from dm_gripper import Gripper</code></p>
+    </nav>
+    <main class="doc-main" id="content"><article class="article">
+      <p class="eyebrow">Python API · dm_gripper</p><h1 id="gripper">Gripper</h1>
+      <p class="lead">达妙 USB-CANFD、齿轮齿条夹爪控制器及可选双视触觉服务的高层生命周期封装。推荐使用上下文管理器，确保异常退出时释放传感器、关闭电机和 USB 设备。</p>
+
+      <section class="api-member" id="constructor"><div class="member-head"><div class="member-kind">Constructor</div><div class="signature">Gripper(can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None,
+        friction_path=None, auto_enable=True)</div></div>
+        <p>打开 USB-CANFD、创建控制器、加载标定，并按需使能电机。构造过程会访问硬件。</p>
+        <table class="param-table"><thead><tr><th>参数</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody>
+          <tr><td>can_id</td><td>int = 0x01</td><td>电机 CAN ID。</td></tr><tr><td>mst_id</td><td>int = 0x11</td><td>电机反馈 ID。</td></tr><tr><td>adapter_sn</td><td>str | None</td><td>指定 USB-CANFD 序列号；<code>None</code> 自动选择设备。</td></tr><tr><td>calib_path</td><td>str | None</td><td>当前电机的外部标定 JSON。<code>None</code> 时读取 <code>DM_GRIPPER_CALIBRATION</code> 或标准配置路径；wheel 不内置电机标定。</td></tr><tr><td>friction_path</td><td>str | None</td><td>可选、且必须针对当前齿轮齿条机构重新辨识的摩擦模型；默认不加载历史丝杠模型。</td></tr><tr><td>auto_enable</td><td>bool = True</td><td>构造完成后使能电机。</td></tr>
+        </tbody></table>
+        <div class="callout"><span class="callout-title">资源管理</span>优先使用 <code>with Gripper() as gripper:</code>。不使用上下文管理器时必须显式调用 <code>close()</code>。</div>
+      </section>
+
+      <h2 id="motion">运动控制</h2>
+      <section class="api-member" id="set-position"><div class="member-head"><div class="member-kind">Method</div><div class="signature">set_position(percent: float, force_limit: float | None = None, speed: float = 1.0)</div></div>
+        <p>移动到目标开口百分比。输入自动限制到 <code>[0, 100]</code>，其中 0 为完全闭合、100 为完全张开。</p>
+        <table class="param-table"><thead><tr><th>参数</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody><tr><td>percent</td><td>float</td><td>目标开口百分比。</td></tr><tr><td>force_limit</td><td>float | None</td><td><code>None</code> 使用纯位置轨迹；传入正值时使用电机转矩限幅，单位 Nm。这不是视触觉恒力控制。</td></tr><tr><td>speed</td><td>float = 1.0</td><td>位置轨迹速度倍率，限制到 0.1–1.0。</td></tr></tbody></table>
+        <div class="code-block"><div class="code-label">Python</div><button class="copy-code" type="button">复制</button><pre><code>gripper.set_position(75.0, speed=0.8)
+gripper.wait_until_reached(timeout=5.0)</code></pre></div>
+      </section>
+
+      <section class="api-member" id="set-torque"><div class="member-head"><div class="member-kind">Method</div><div class="signature">set_torque(torque: float)</div></div>
+        <p>设置恒定转矩。正值代表闭合方向，负值代表张开方向，单位 Nm。调用会先停止活动的视触觉控制。</p>
+        <table class="param-table"><thead><tr><th>参数</th><th>类型</th><th>说明</th></tr></thead><tbody><tr><td>torque</td><td>float</td><td>带方向的电机输出转矩，单位 Nm。</td></tr></tbody></table>
+      </section>
+
+      <section class="api-member" id="stop"><div class="member-head"><div class="member-kind">Method</div><div class="signature">stop()</div></div><p>取消当前命令并在测得当前位置保持。若视触觉控制正在运行，会先停止触觉服务的活动控制。</p></section>
+
+      <h2 id="state">状态与等待</h2>
+      <section class="api-member" id="get-state"><div class="member-head"><div class="member-kind">Method</div><div class="signature">get_state() -&gt; dict</div></div>
+        <p>返回当前夹爪状态。该方法不会阻塞控制线程。</p>
+        <table class="field-table"><thead><tr><th>键</th><th>类型</th><th>说明</th></tr></thead><tbody><tr><td>position</td><td class="type">float | None</td><td>开口百分比，已四舍五入到 0.1%。</td></tr><tr><td>torque</td><td class="type">float</td><td>电机反馈转矩，Nm。</td></tr><tr><td>velocity</td><td class="type">float</td><td>电机速度，rad/s。</td></tr><tr><td>mode</td><td class="type">str</td><td><code>position</code>、<code>torque</code>、<code>hybrid</code> 或 <code>tactile</code>。</td></tr><tr><td>is_moving</td><td class="type">bool</td><td>速度绝对值是否大于 0.1 rad/s。</td></tr><tr><td>error</td><td class="type">int</td><td>电机错误码；1 表示正常。</td></tr><tr><td>temperature</td><td class="type">float</td><td>MOS 温度，°C。</td></tr></tbody></table>
+      </section>
+
+      <section class="api-member" id="wait-until-reached"><div class="member-head"><div class="member-kind">Method</div><div class="signature">wait_until_reached(timeout: float = 5.0) -&gt; bool</div></div><p>等待位置轨迹结束且电机速度低于阈值。超时返回 <code>False</code>，不会抛出超时异常。</p><div class="returns"><strong>Returns</strong><code>True</code> 表示轨迹完成；<code>False</code> 表示等待超时。</div></section>
+
+      <h2 id="lifecycle">生命周期</h2>
+      <section class="api-member" id="calibrate"><div class="member-head"><div class="member-kind">Method</div><div class="signature">calibrate()</div></div><p>执行交互式机械限位标定，并写入包内与项目根目录标定文件。正式部署通常直接使用交付的当前硬件标定；更换机构或电机后才重新标定。</p><div class="callout warning"><span class="callout-title">标定会运动</span>标定前必须移除夹爪内物体，并确认机械全行程无障碍。</div></section>
+      <section class="api-member" id="close"><div class="member-head"><div class="member-kind">Method</div><div class="signature">close()</div></div><p>断开触觉设备、禁用电机并关闭 CAN 连接。允许重复调用。</p></section>
+
+      <footer class="doc-footer">DM Gripper SDK 0.2.1 · <code>dm_gripper.Gripper</code></footer>
+    </article></main>
+    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">Gripper</h2><a href="#constructor">构造函数</a><a href="#motion">运动控制</a><a href="#set-position">set_position</a><a href="#set-torque">set_torque</a><a href="#state">状态与等待</a><a href="#get-state">get_state</a><a href="#wait-until-reached">wait_until_reached</a><a href="#lifecycle">生命周期</a><a href="#close">close</a></aside>
+  </div>
+</body></html>

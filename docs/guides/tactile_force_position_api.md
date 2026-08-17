@@ -11,7 +11,7 @@
 `no_contact`，不会越过位置边界继续寻找物体。
 
 控制接口只接受 `validated: true` 的传感器配置，而且运行时序列号必须逐一匹配。仓库的
-`src/dm_gripper/tactile_control.example.json` 故意设为未验证，不能直接驱动电机。先运行
+`configs/examples/tactile_control.example.json` 故意设为未验证，不能直接驱动电机。先运行
 独立的触觉自标定工具：
 
 ```bash
@@ -164,4 +164,4 @@ gripper.disconnect_tactile()
 
 安全约束包括最小开口、已验证最高闭合速度、正常加速度、安全减速度、左右单指最大
 力、最大压入深度、触觉数据年龄、双路同步差和电机反馈故障。详细算法见
-[`continuous_tactile_force_position_control.md`](continuous_tactile_force_position_control.md)。
+[`continuous_tactile_force_position_control.md`](../architecture/continuous_tactile_force_position_control.md)。

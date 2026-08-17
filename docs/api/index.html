@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DM Gripper SDK 0.2.1 离线 API 文档">
+  <title>DM Gripper SDK 0.2.1 — API Reference</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <script defer src="assets/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">跳到正文</a>
+  <header class="site-header">
+    <button class="nav-toggle" data-nav-toggle aria-label="打开文档导航">☰</button>
+    <a class="brand" href="index.html"><span class="brand-mark">DM</span><span class="brand-copy"><strong>Gripper SDK</strong><span>Developer Reference</span></span></a>
+    <div class="search"><input data-search type="search" placeholder="搜索类、方法、参数或示例…" aria-label="搜索 API"><span class="search-kbd">/</span><div class="search-results" data-search-results></div></div>
+    <div class="header-meta">Python SDK <strong>v0.2.1</strong></div>
+  </header>
+
+  <div class="doc-shell">
+    <nav class="side-nav" aria-label="文档导航">
+      <section class="nav-section"><h2 class="nav-title">开始</h2><ul class="nav-list"><li><a href="index.html">概览与快速开始</a></li><li><a href="configuration.html">环境与配置</a></li><li><a href="examples.html">示例程序</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">Python API</h2><ul class="nav-list"><li><a href="api-gripper.html">Gripper</a></li><li><a href="api-tactile.html">视触觉恒力控制</a></li><li><a href="api-types.html">结果、状态与错误</a></li></ul></section>
+      <section class="nav-section"><h2 class="nav-title">交付信息</h2><ul class="nav-list"><li><a href="configuration.html#compatibility">兼容性</a></li><li><a href="configuration.html#calibration">标定文件</a></li><li><a href="configuration.html#deployment">部署检查</a></li></ul></section>
+      <p class="nav-note">离线静态文档。直接打开 <code>docs/index.html</code> 即可查询，无需启动服务。</p>
+    </nav>
+
+    <main class="doc-main" id="content">
+      <article class="article">
+        <p class="eyebrow">DM-J4310 · Rack-and-pinion gripper</p>
+        <h1>DM Gripper SDK</h1>
+        <p class="lead">面向机器人集成的二进制 Python SDK。统一提供齿轮齿条平行夹爪的位置、转矩控制，以及双千觉光子触觉传感器驱动的未知宽度连续恒力抓取。</p>
+
+        <div class="version-strip">
+          <div><span>版本</span><strong>0.2.1</strong></div>
+          <div><span>系统</span><strong>Ubuntu 22.04</strong></div>
+          <div><span>架构</span><strong>x86_64</strong></div>
+          <div><span>Python ABI</span><strong>CPython 3.10</strong></div>
+        </div>
+
+        <div class="link-grid">
+          <a href="api-gripper.html"><strong>夹爪基础 API</strong><span>位置、转矩、状态读取和生命周期管理。</span></a>
+          <a href="api-tactile.html"><strong>视触觉恒力 API</strong><span>快速自由闭合、接触后恒力、目标力动态更新和防滑。</span></a>
+          <a href="configuration.html"><strong>环境与配置</strong><span>系统依赖、XenseSDK、标定 JSON 和部署检查。</span></a>
+          <a href="examples.html"><strong>可运行示例</strong><span>从位置控制到动态力目标与镊子开合。</span></a>
+        </div>
+
+        <section id="quick-start">
+          <h2>快速开始</h2>
+          <h3>1. 校验并安装完整 SDK</h3>
+          <p>客户机预装 Miniconda 或 Anaconda 后，一键安装器会创建或更新 <code>dm_xense</code>，并统一安装 Python 3.10、CUDA 12.9、cuDNN 9.14、XenseSDK 和本 SDK，避免系统 Python 与用户级包冲突。</p>
+          <div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>cd dm-gripper-sdk-0.2.1
+sha256sum -c SHA256SUMS
+./install.sh
+./run.sh -c "import dm_gripper, xensesdk; print(dm_gripper.__version__)"</code></pre></div>
+          <div class="callout success"><span class="callout-title">预期结果</span>安装器的全部检查显示 <code>[OK]</code>，版本检查输出 <code>0.2.1</code>。<code>run.sh</code> 会自动进入固定环境，无需手工激活。</div>
+
+          <h3>2. 运行视触觉示例</h3>
+          <div class="code-block"><div class="code-label">Terminal · tactile force</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/07_direct_tactile_force_grasp.py \
+  --config configs/tactile_control.json \
+  --force 0.30 \
+  --timeout 30</code></pre></div>
+          <p>触觉推理强制使用 GPU，不允许静默降级 CPU。完整的客户机硬件条件、系统库检查和仅基础控制安装方式见<a href="configuration.html#tactile-runtime">视触觉运行环境</a>。</p>
+
+          <h3>3. 第一次位置控制</h3>
+          <div class="code-block"><div class="code-label">Python</div><button class="copy-code" type="button">复制</button><pre><code>from dm_gripper import Gripper
+
+with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
+    gripper.set_position(100, speed=1.0)
+    if not gripper.wait_until_reached(timeout=5.0):
+        raise TimeoutError("gripper did not reach target")
+    print(gripper.get_state())</code></pre></div>
+          <div class="callout warning"><span class="callout-title">机械安全</span>运行前清空夹爪运动路径，确认 CAN_H、CAN_L、GND 与终端电阻正确，并保证 DMTool 或其他进程没有同时占用 USB-CANFD 适配器。</div>
+        </section>
+
+        <section id="force-control">
+          <h2>连续恒力抓取</h2>
+          <p><code>grasp_force()</code> 不要求物体宽度、目标开口或每次调用的最大力参数。控制器在自由空间快速闭合，接触后由同一条连续变阻尼导纳控制律维持每指平均法向力；物体形变或被突然撤走时无需重新切换模式。</p>
+          <div class="flow" aria-label="连续力控过程">
+            <div><b>01 · FREE MOTION</b><span>按配置的自由空间速度向内探索。</span></div>
+            <div><b>02 · CONTACT</b><span>触觉力自然进入控制律，连续减速。</span></div>
+            <div><b>03 · FORCE HOLD</b><span>跟随物体宽度变化维持目标力。</span></div>
+            <div><b>04 · REMOVAL</b><span>力消失后立即恢复向内探索。</span></div>
+          </div>
+          <div class="code-block"><div class="code-label">Python · unknown-width grasp</div><button class="copy-code" type="button">复制</button><pre><code>from dm_gripper import Gripper
+
+with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
+    gripper.connect_tactile(
+        "OG001765",
+        "OG001764",
+        config_path="configs/tactile_control.json",
+    )
+    result = gripper.grasp_force(
+        target_force_n=0.30,
+        slip_control=True,
+        timeout_s=30.0,
+    )
+    if not result.success:
+        raise RuntimeError(result.reason)
+
+    gripper.set_grasp_force(0.45)
+    state = gripper.get_force_state()
+    print(state.control_force_n, state.actual_opening_pct)
+    gripper.release_force()</code></pre></div>
+          <p>参数语义和完整错误处理见 <a href="api-tactile.html#grasp-force"><code>Gripper.grasp_force</code></a>。</p>
+        </section>
+
+        <section id="package-layout">
+          <h2>交付目录</h2>
+          <div class="code-block"><div class="code-label">Directory</div><pre><code>dm-gripper-sdk-0.2.1/
+├── README.md
+├── CHANGELOG.md
+├── SHA256SUMS
+├── install.sh         # 创建/更新完整 Conda GPU 环境
+├── run.sh             # 无需手工激活的统一运行入口
+├── packages/          # wheel 与 Debian 包
+├── configs/           # 本机标定、触觉配置与模板
+├── requirements/      # 视触觉运行时锁文件
+├── examples/          # 可直接运行的正式示例
+└── docs/              # 本 API 查询网页</code></pre></div>
+          <p>SDK 不交付源代码、测试、辨识过程脚本、调试曲线或 Tactile Studio 前端。安装器从千觉正式 PyPI 发布包取得 XenseSDK，不修改或重新封装其内容。</p>
+        </section>
+
+        <footer class="doc-footer">DM Gripper SDK 0.2.1 · Offline API Reference · 2026-08-14</footer>
+      </article>
+    </main>
+
+    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">本页内容</h2><a href="#quick-start">快速开始</a><a href="#force-control">连续恒力抓取</a><a href="#package-layout">交付目录</a></aside>
+  </div>
+</body>
+</html>

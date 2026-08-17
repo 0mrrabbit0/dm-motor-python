@@ -251,7 +251,7 @@ slip_warn = hysteresis(
 | 触觉恒力控制 | 光子测得的 `Fn` | 电机力矩或微小位置增量 | 真正保持物理夹持力 |
 | 阻抗/导纳控制 | 触觉力、位姿及速度 | 期望运动或力矩 | 接触丰富任务、顺应和表面跟踪 |
 
-当前 SDK 的 `set_position(percent, force_limit=...)` 是“目标位置 + 电机力矩上限”，不是基于光子传感器的外部恒力控制；`set_torque()` 才能作为触觉力外环的执行入口。[当前高层 API](../src/dm_gripper/gripper.py) [当前 200 Hz 控制循环](../src/dm_motor/gripper.py)
+当前 SDK 的 `set_position(percent, force_limit=...)` 是“目标位置 + 电机力矩上限”，不是基于光子传感器的外部恒力控制；`set_torque()` 才能作为触觉力外环的执行入口。[当前高层 API](../../src/dm_gripper/api/client.py) [当前 200 Hz 控制循环](../../src/dm_gripper/adapters/dm_motor/controller.py)
 
 建议新增真正的触觉力模式，而不是改变现有 API 语义：
 
@@ -353,7 +353,7 @@ v_limit   = v_contact + (v_fast - v_contact) * (1 - w)^p
 保持较高闭合速度。
 
 详细控制律、约束和验收指标见
-[连续触觉力位融合控制方案](./continuous_tactile_force_position_control.md)。光子
+[连续触觉力位融合控制方案](../architecture/continuous_tactile_force_position_control.md)。光子
 30–150 Hz 对应单帧约 6.7–33.3 ms，应使用能稳定运行且满足 USB/GPU 预算的最高模式，
 并测量从真实接触到 DM 命令生效的端到端延迟。
 
