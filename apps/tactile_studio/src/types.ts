@@ -57,9 +57,14 @@ export interface BackendEvent {
 }
 
 export interface SourceOptions {
-  mode: "live" | "mock" | "replay";
+  mode: "observe" | "live" | "mock" | "replay";
   serials: string[];
   replays: string[];
   sensorCount: 1 | 2;
   inference: boolean;
+}
+
+export interface XenseDevice {
+  serial_number: string;
+  camera_id: string | number;
 }

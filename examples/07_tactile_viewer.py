@@ -84,6 +84,17 @@ def parse_args() -> argparse.Namespace:
         help="recording directory; repeat once for a second recording",
     )
     parser.add_argument("--mock", action="store_true", help="show deterministic synthetic data")
+    ownership = parser.add_mutually_exclusive_group()
+    ownership.add_argument(
+        "--observe",
+        action="store_true",
+        help="subscribe to another tactile program without opening Xense devices",
+    )
+    ownership.add_argument(
+        "--direct",
+        action="store_true",
+        help="open Xense devices directly (exclusive hardware ownership)",
+    )
     parser.add_argument(
         "--mock-sensors",
         type=int,
@@ -111,6 +122,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--headless", action="store_true", help="render without opening a GUI window")
     parser.add_argument("--backend", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--scan-sensors", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--snapshot", type=Path, help="write the final dashboard image on exit")
     parser.add_argument(
         "--record",
@@ -213,9 +225,11 @@ def _create_mock(sensor_id: str, offset: int, *, raw: bool, inferred: bool) -> M
 
 
 def _build_sources(args: argparse.Namespace):
-    selected_modes = sum((bool(args.serial), bool(args.replay), args.mock))
+    selected_modes = sum((bool(args.serial or args.direct), bool(args.replay), args.mock))
     if selected_modes > 1:
         raise SystemExit("choose only one source type: --serial, --replay, or --mock")
+    if args.observe:
+        raise SystemExit("--observe does not create direct tactile sources")
     if args.frames < 0:
         raise SystemExit("--frames must be non-negative")
     if args.history_seconds <= 0:
@@ -346,17 +360,50 @@ def _run_backend(args: argparse.Namespace, sources) -> int:
     return run_server(sources, _backend_config(args))
 
 
+def _run_observer_backend(args: argparse.Namespace) -> int:
+    from dm_tactile import default_tactile_stream_path
+    from dm_tactile.studio_server import run_observer_server
+
+    return run_observer_server(default_tactile_stream_path(), _backend_config(args))
+
+
+def _scan_sensors() -> int:
+    devices = XenseSensor.enumerate()
+    print(
+        json.dumps(
+            [
+                {
+                    "serial_number": device.serial_number,
+                    "camera_id": str(device.camera_id),
+                }
+                for device in devices
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    )
+    return 0
+
+
 def _desktop_backend_options(args: argparse.Namespace) -> list[str]:
     options: list[str] = []
+    observer_mode = bool(
+        args.observe
+        or not (args.direct or args.serial or args.replay or args.mock)
+    )
     for serial in args.serial or ():
         options.extend(("--serial", serial))
     for replay in args.replay or ():
         options.extend(("--replay", str(replay)))
     if args.mock:
         options.extend(("--mock", "--mock-sensors", str(args.mock_sensors)))
-    if args.raw:
+    elif not args.replay:
+        # Desktop live mode is read-only by default. Direct acquisition remains
+        # available explicitly for standalone diagnostics.
+        options.append("--observe" if observer_mode else "--direct")
+    if not observer_mode and args.raw:
         options.append("--raw")
-    else:
+    elif not observer_mode:
         # The desktop surface exposes Depth, Force and Marker2D views, so a
         # normal GUI launch must request their data. Headless mode keeps its
         # historical lightweight default in _build_sources().
@@ -489,12 +536,15 @@ def _configure_backend_environment(environment: dict[str, str], python: Path) ->
 
 def _run_desktop(args: argparse.Namespace) -> int:
     repository = Path(__file__).resolve().parent.parent
-    studio = repository / "studio"
+    studio = repository / "apps" / "tactile_studio"
     environment = os.environ.copy()
     environment["DM_TACTILE_STUDIO_OPTIONS"] = json.dumps(_desktop_backend_options(args))
     backend_python = _select_backend_python(
         repository,
-        require_xense=not args.mock and not args.replay,
+        # The desktop can switch from shared observation to direct acquisition
+        # without restarting the shell, so its backend interpreter must always
+        # be capable of loading XenseSDK.
+        require_xense=True,
     )
     _configure_backend_environment(environment, backend_python)
     print(f"DM Tactile Studio backend: {backend_python}", file=sys.stderr)
@@ -504,7 +554,7 @@ def _run_desktop(args: argparse.Namespace) -> int:
     if not (studio / "node_modules/.bin/tauri").is_file():
         raise SystemExit(
             "DM Tactile Studio frontend dependencies are not installed. Run:\n"
-            "  cd studio && npm install\n"
+            "  cd apps/tactile_studio && npm install\n"
             "Then launch this command again. Headless mode remains available with --headless."
         )
     return subprocess.call(("npm", "run", "tauri", "--", "dev"), cwd=studio, env=environment)
@@ -512,9 +562,20 @@ def _run_desktop(args: argparse.Namespace) -> int:
 
 def main() -> int:
     args = parse_args()
+    if args.observe and (args.serial or args.replay or args.mock):
+        raise SystemExit("--observe cannot be combined with a direct, replay, or mock source")
+    if args.direct and (args.replay or args.mock):
+        raise SystemExit("--direct cannot be combined with a replay or mock source")
+    if args.scan_sensors:
+        _load_runtime_dependencies()
+        return _scan_sensors()
     if not args.headless and not args.backend:
         return _run_desktop(args)
     _load_runtime_dependencies()
+    if args.observe:
+        if args.headless:
+            raise SystemExit("--observe is available in the desktop or --backend viewer")
+        return _run_observer_backend(args)
     sources = _build_sources(args)
     return _run_headless(args, sources) if args.headless else _run_backend(args, sources)
 

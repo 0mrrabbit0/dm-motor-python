@@ -1,28 +1,36 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { BackendEvent, SourceOptions, VisualMode } from "./types";
+import type { BackendEvent, SourceOptions, VisualMode, XenseDevice } from "./types";
 
 export const isTauri = () => "__TAURI_INTERNALS__" in window;
 
 export const sourceArguments = (options: SourceOptions): string[] => {
   const args: string[] = [];
-  if (options.mode === "mock") {
+  if (options.mode === "observe") {
+    args.push("--observe");
+  } else if (options.mode === "mock") {
     args.push("--mock", "--mock-sensors", String(options.sensorCount));
   } else if (options.mode === "replay") {
     for (const directory of options.replays.map((item) => item.trim()).filter(Boolean)) {
       args.push("--replay", directory);
     }
   } else {
+    args.push("--direct");
     for (const serial of options.serials.map((item) => item.trim()).filter(Boolean)) {
       args.push("--serial", serial);
     }
   }
-  args.push(options.inference ? "--inference" : "--raw");
+  if (options.mode !== "observe") {
+    args.push(options.inference ? "--inference" : "--raw");
+  }
   return args;
 };
 
 export const spawnBackend = (options?: SourceOptions) =>
   invoke("spawn_backend", { options: options ? sourceArguments(options) : [] });
+
+export const scanTactileSensors = (): Promise<XenseDevice[]> =>
+  invoke("scan_tactile_sensors");
 
 export const sendCommand = (
   action: string,
@@ -36,8 +44,35 @@ export const sendCommand = (
     },
   });
 
-export const listenBackend = (handler: (event: BackendEvent) => void): Promise<UnlistenFn> =>
-  listen<BackendEvent>("studio://event", (event) => handler(event.payload));
+export const listenBackend = async (
+  handler: (event: BackendEvent) => void,
+): Promise<UnlistenFn> => {
+  // Hardware and Python are both latest-frame pipelines. Keep that property at
+  // the WebView boundary too: if painting falls behind briefly, an old camera
+  // frame must not build a queue that keeps the UI permanently delayed.
+  let latestTactileFrame: BackendEvent | null = null;
+  let paintRequest: number | null = null;
+  const unlisten = await listen<BackendEvent>("studio://event", (event) => {
+    if (event.payload.type !== "tactile_frame") {
+      handler(event.payload);
+      return;
+    }
+    latestTactileFrame = event.payload;
+    if (paintRequest !== null) return;
+    paintRequest = window.requestAnimationFrame(() => {
+      paintRequest = null;
+      const latest = latestTactileFrame;
+      latestTactileFrame = null;
+      if (latest) handler(latest);
+    });
+  });
+  return () => {
+    unlisten();
+    if (paintRequest !== null) window.cancelAnimationFrame(paintRequest);
+    paintRequest = null;
+    latestTactileFrame = null;
+  };
+};
 
 export const saveSnapshot = (dataUrl: string): Promise<string> =>
   invoke("save_snapshot", { dataUrl });

@@ -429,20 +429,46 @@ button:focus-visible, input:focus-visible, [role="slider"]:focus-visible { outli
 .empty-state span { font-size: 9px; }
 
 .modal-overlay { position: fixed; z-index: 80; inset: 0; background: rgba(35, 37, 30, 0.5); backdrop-filter: blur(7px); animation: fade-in 160ms ease; }
-.modal-content { position: fixed; z-index: 81; top: 50%; left: 50%; width: min(530px, calc(100vw - 40px)); overflow: hidden; border: 1px solid var(--rule-strong); border-radius: 22px; background: var(--surface-raised); box-shadow: 0 28px 80px rgba(34, 31, 24, 0.28); transform: translate(-50%, -50%); animation: modal-in 190ms cubic-bezier(.2,.8,.2,1); }
+.modal-content { position: fixed; z-index: 81; top: 50%; left: 50%; width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: hidden; border: 1px solid var(--rule-strong); border-radius: 22px; background: var(--surface-raised); box-shadow: 0 28px 80px rgba(34, 31, 24, 0.28); transform: translate(-50%, -50%); animation: modal-in 190ms cubic-bezier(.2,.8,.2,1); }
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 19px 20px 15px; border-bottom: 1px solid var(--rule); }
 .modal-head > div:first-child { display: flex; flex-direction: column; gap: 6px; }
 .modal-head h2 { margin: 0; font-size: 18px; letter-spacing: -0.04em; }
 .modal-head p { margin: 0; color: var(--ink-faint); font-size: 9px; }
-.modal-body { padding: 20px; }
+.modal-body { max-height: calc(100vh - 170px); overflow-y: auto; padding: 20px; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 7px; padding: 12px 20px; border-top: 1px solid var(--rule); background: var(--surface); }
-.source-mode { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 17px; }
+.source-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 17px; }
 .source-mode button { display: flex; gap: 10px; align-items: center; padding: 13px; color: var(--ink-soft); border: 1px solid var(--rule); border-radius: 13px; text-align: left; background: var(--surface); cursor: pointer; }
 .source-mode button.is-selected { color: var(--moss); border-color: var(--moss); background: color-mix(in srgb, var(--moss) 8%, var(--surface)); }
 .source-mode button > span { display: flex; flex-direction: column; gap: 3px; }
 .source-mode strong { font-size: 10px; }
 .source-mode small { color: var(--ink-faint); font-size: 8px; line-height: 1.4; }
 .source-fields { margin-bottom: 15px; }
+.direct-source { display: flex; flex-direction: column; gap: 12px; margin-bottom: 3px; }
+.direct-source .source-fields { margin-bottom: 0; }
+.source-ownership { display: flex; align-items: center; gap: 11px; padding: 11px 13px; color: var(--ochre); border: 1px solid color-mix(in srgb, var(--ochre) 35%, var(--rule)); border-radius: 13px; background: color-mix(in srgb, var(--ochre) 8%, var(--surface)); }
+.source-ownership > span { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.source-ownership strong { color: var(--ink); font-size: 10px; }
+.source-ownership small { color: var(--ink-faint); font-size: 8px; line-height: 1.45; }
+.source-discovery { overflow: hidden; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); }
+.source-discovery__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px 9px 13px; border-bottom: 1px solid var(--rule); }
+.source-discovery__head > span { display: flex; flex-direction: column; gap: 2px; }
+.source-discovery__head strong { font-size: 10px; }
+.source-discovery__head small { color: var(--ink-faint); font-size: 8px; }
+.device-list { display: flex; max-height: 154px; overflow-y: auto; flex-direction: column; padding: 5px; }
+.device-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 46px; padding: 6px 7px; border: 1px solid transparent; border-radius: 10px; }
+.device-row + .device-row { border-top-color: var(--rule); border-top-left-radius: 0; border-top-right-radius: 0; }
+.device-row.is-assigned { border-color: color-mix(in srgb, var(--moss) 30%, transparent); background: color-mix(in srgb, var(--moss) 7%, var(--surface)); }
+.device-row__icon { display: grid; width: 22px; height: 22px; border-radius: 8px; background: var(--surface-muted); place-items: center; }
+.device-row__identity { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.device-row__identity strong { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.device-row__identity small { color: var(--ink-faint); font-size: 8px; }
+.device-row__assignment { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: var(--surface-muted); }
+.device-row__assignment button { min-width: 42px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; color: var(--ink-faint); background: transparent; font-size: 8px; font-weight: 700; cursor: pointer; }
+.device-row__assignment button.is-selected { color: var(--surface-raised); background: var(--moss); }
+.device-list__empty, .device-list__error { padding: 17px 12px; color: var(--ink-faint); font-size: 9px; line-height: 1.5; text-align: center; }
+.device-list__error, .source-error { color: var(--danger); }
+.source-error { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--danger) 25%, var(--rule)); border-radius: 10px; background: color-mix(in srgb, var(--danger) 7%, var(--surface)); font-size: 9px; line-height: 1.45; }
+.is-spinning { animation: spin 900ms linear infinite; }
 .sensor-count, .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 0; color: var(--ink-soft); font-size: 10px; }
 .sensor-count > div { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: var(--surface-muted); }
 .sensor-count button { width: 34px; height: 27px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; }
@@ -469,6 +495,7 @@ button:focus-visible, input:focus-visible, [role="slider"]:focus-visible { outli
 
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes modal-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(.98); } }
+@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes slow-spin { to { transform: rotate(360deg); } }
 @keyframes status-breathe { 50% { opacity: 0.55; transform: scale(0.82); } }
 

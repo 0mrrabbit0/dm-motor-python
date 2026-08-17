@@ -1,6 +1,6 @@
-import { ArrowsOutSimple, Broom, CircleNotch, Pause, Record, WaveSine } from "@phosphor-icons/react";
+import { ArrowsOutSimple, Broom, CircleNotch, Pause, PlugsConnected, Record, WaveSine } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { sendCommand } from "../bridge";
 import { SignalChart } from "../components/SignalChart";
 import { Button, Segmented, StatusDot } from "../components/ui";
@@ -27,23 +27,11 @@ const requiredOutputs: Record<VisualMode, string[]> = {
   vectors: ["Marker2D", "Force"],
 };
 
-function RealtimeImage({ dataUrl, alt }: { dataUrl: string; alt: string }) {
-  const imageRef = useRef<HTMLImageElement>(null);
-  useEffect(() => {
-    const separator = dataUrl.indexOf(",");
-    if (separator < 0 || !imageRef.current) return;
-    const mime = dataUrl.slice(5, separator).split(";")[0] || "image/jpeg";
-    const binary = window.atob(dataUrl.slice(separator + 1));
-    const bytes = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index += 1) {
-      bytes[index] = binary.charCodeAt(index);
-    }
-    const objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
-    imageRef.current.src = objectUrl;
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [dataUrl]);
-  return <img ref={imageRef} alt={alt} decoding="async" draggable={false} />;
-}
+const RealtimeImage = memo(function RealtimeImage({ dataUrl, alt }: { dataUrl: string; alt: string }) {
+  // Chromium's native image loader decodes data URLs without the large
+  // atob/Uint8Array/Blob allocation chain previously created for every frame.
+  return <img src={dataUrl} alt={alt} decoding="async" draggable={false} />;
+});
 
 function SensorSurface({ sensor, mode, index }: { sensor?: SensorFrame; mode: VisualMode; index: number }) {
   const image = sensor?.images[mode];
@@ -91,14 +79,14 @@ function SensorSurface({ sensor, mode, index }: { sensor?: SensorFrame; mode: Vi
   );
 }
 
-function SensorHistory({ sensor, points }: { sensor: SensorFrame; points: { time: number; values: number[] }[] }) {
+const SensorHistory = memo(function SensorHistory({ sensorId, points }: { sensorId: string; points: { time: number; values: number[] }[] }) {
   const [group, setGroup] = useState("force");
   const moment = group === "moment";
   return (
     <article className="sensor-history">
       <header>
         <div>
-          <span>{sensor.sensor_id}</span>
+          <span>{sensorId}</span>
           <strong>{moment ? "三轴合力矩" : "三轴合力"}</strong>
         </div>
         <Segmented value={group} options={historyModes} onChange={setGroup} />
@@ -111,7 +99,7 @@ function SensorHistory({ sensor, points }: { sensor: SensorFrame; points: { time
       />
     </article>
   );
-}
+});
 
 export function MonitorPage() {
   const mode = useStudioStore((state) => state.visualMode);
@@ -121,6 +109,7 @@ export function MonitorPage() {
   const tactileState = useStudioStore((state) => state.tactileState);
   const paused = useStudioStore((state) => state.paused);
   const recording = useStudioStore((state) => state.recording);
+  const setSourceDialogOpen = useStudioStore((state) => state.setSourceDialogOpen);
   const clearHistories = useStudioStore((state) => state.clearHistories);
   const primary = sensors[0];
   const resultant = primary?.force_resultant || [0, 0, 0, 0, 0, 0];
@@ -135,6 +124,7 @@ export function MonitorPage() {
     <motion.section className="workspace monitor-page" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
       <div className="monitor-actionbar">
         <div className="workspace-actions">
+          <Button intent="primary" icon={<PlugsConnected />} onClick={() => setSourceDialogOpen(true, "live")}>连接 Xense</Button>
           <Button intent="ghost" icon={<Broom />} onClick={clearHistories}>清空曲线</Button>
           <Button intent="quiet" icon={paused ? <WaveSine /> : <Pause />} onClick={togglePause}>
             {paused ? "继续采集" : "暂停画面"}
@@ -207,7 +197,7 @@ export function MonitorPage() {
             {sensors.map((sensor) => (
               <SensorHistory
                 key={sensor.sensor_id}
-                sensor={sensor}
+                sensorId={sensor.sensor_id}
                 points={histories[sensor.sensor_id] || []}
               />
             ))}

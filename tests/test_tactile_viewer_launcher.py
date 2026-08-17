@@ -1,8 +1,13 @@
 import importlib.util
+import io
+import json
 import os
 import subprocess
+import sys
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -48,6 +53,63 @@ class TactileViewerLauncherTests(unittest.TestCase):
         self.assertEqual(selected, compatible)
         self.assertEqual(run.call_count, 2)
         self.assertIn("xensesdk", run.call_args.args[0][2])
+
+    def test_desktop_defaults_to_non_owning_observer_mode(self):
+        with mock.patch.object(sys, "argv", ["07_tactile_viewer.py"]):
+            args = MODULE.parse_args()
+
+        options = MODULE._desktop_backend_options(args)
+
+        self.assertIn("--observe", options)
+        self.assertNotIn("--direct", options)
+
+    def test_direct_mode_remains_available_explicitly(self):
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["07_tactile_viewer.py", "--direct", "--serial", "LEFT"],
+        ):
+            args = MODULE.parse_args()
+
+        options = MODULE._desktop_backend_options(args)
+
+        self.assertIn("--direct", options)
+        self.assertIn("LEFT", options)
+        self.assertNotIn("--observe", options)
+
+    def test_desktop_runtime_is_xense_capable_for_in_app_direct_connect(self):
+        with mock.patch.object(sys, "argv", ["07_tactile_viewer.py"]):
+            args = MODULE.parse_args()
+        selected = Path(sys.executable)
+        with (
+            mock.patch.object(MODULE, "_select_backend_python", return_value=selected) as choose,
+            mock.patch.object(MODULE, "_configure_backend_environment"),
+            mock.patch.object(MODULE.subprocess, "call", return_value=0),
+        ):
+            result = MODULE._run_desktop(args)
+
+        self.assertEqual(result, 0)
+        choose.assert_called_once_with(ROOT, require_xense=True)
+
+    def test_sensor_scan_outputs_machine_readable_device_list(self):
+        sensor = SimpleNamespace(
+            enumerate=lambda: (
+                SimpleNamespace(serial_number="XENSE-L", camera_id=3),
+                SimpleNamespace(serial_number="XENSE-R", camera_id="video4"),
+            )
+        )
+        output = io.StringIO()
+        with mock.patch.object(MODULE, "XenseSensor", sensor, create=True), redirect_stdout(output):
+            result = MODULE._scan_sensors()
+
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            [
+                {"serial_number": "XENSE-L", "camera_id": "3"},
+                {"serial_number": "XENSE-R", "camera_id": "video4"},
+            ],
+        )
 
 
 if __name__ == "__main__":

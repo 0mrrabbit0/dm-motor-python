@@ -8,7 +8,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::Mutex,
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Listener, Manager, State};
 
@@ -27,8 +27,8 @@ struct BackendRuntime {
 struct BackendState(Mutex<BackendRuntime>);
 
 fn repository_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap_or_else(|_| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap_or_else(|_| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
     })
 }
 
@@ -144,6 +144,62 @@ fn send_backend(state: State<'_, BackendState>, command: Value) -> Result<(), St
 }
 
 #[tauri::command]
+fn scan_tactile_sensors() -> Result<Value, String> {
+    let root = repository_root();
+    let script = root.join("examples/07_tactile_viewer.py");
+    let python = env::var("DM_TACTILE_STUDIO_PYTHON").unwrap_or_else(|_| "python3".into());
+    let mut command = Command::new(&python);
+    command
+        .arg(&script)
+        .arg("--scan-sensors")
+        .current_dir(&root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    append_python_path(&mut command, &root);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("无法启动 Xense 扫描 ({python}): {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Xense 扫描超时，请检查 USB 连接后重试".to_string());
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("等待 Xense 扫描失败：{error}"));
+            }
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("读取 Xense 扫描结果失败：{error}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if detail.is_empty() {
+            format!("Xense 扫描进程退出：{}", output.status)
+        } else {
+            detail
+        });
+    }
+    // Some SDK builds print discovery diagnostics to stdout. The Python helper
+    // emits the machine-readable device array last, so parse from the tail.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .rev()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(Value::is_array)
+        .ok_or_else(|| "Xense 扫描没有返回有效的设备列表".to_string())
+}
+
+#[tauri::command]
 fn shutdown_backend(state: State<'_, BackendState>) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|_| "backend state is poisoned")?;
     if let Some(mut process) = guard.process.take() {
@@ -184,6 +240,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             spawn_backend,
             send_backend,
+            scan_tactile_sensors,
             shutdown_backend,
             save_snapshot
         ])

@@ -31,10 +31,11 @@ interface StudioState {
   speedTestPhase: string;
   speedResult: Record<string, number> | null;
   sourceDialogOpen: boolean;
+  sourceDialogPreferredMode: SourceOptions["mode"] | null;
   sourceOptions: SourceOptions;
   setWorkspace: (workspace: Workspace) => void;
   setVisualMode: (mode: VisualMode) => void;
-  setSourceDialogOpen: (open: boolean) => void;
+  setSourceDialogOpen: (open: boolean, preferredMode?: SourceOptions["mode"]) => void;
   setSourceOptions: (options: SourceOptions) => void;
   clearHistories: () => void;
   clearLogs: () => void;
@@ -97,10 +98,14 @@ export const useStudioStore = create<StudioState>((set) => ({
   speedTestPhase: "idle",
   speedResult: null,
   sourceDialogOpen: false,
-  sourceOptions: { mode: "live", serials: [], replays: [], sensorCount: 2, inference: true },
+  sourceDialogPreferredMode: null,
+  sourceOptions: { mode: "observe", serials: [], replays: [], sensorCount: 2, inference: true },
   setWorkspace: (workspace) => set({ workspace }),
   setVisualMode: (visualMode) => set({ visualMode }),
-  setSourceDialogOpen: (sourceDialogOpen) => set({ sourceDialogOpen }),
+  setSourceDialogOpen: (sourceDialogOpen, preferredMode) => set({
+    sourceDialogOpen,
+    sourceDialogPreferredMode: sourceDialogOpen ? preferredMode || null : null,
+  }),
   setSourceOptions: (sourceOptions) => set({ sourceOptions }),
   clearHistories: () => set({ histories: {}, motorHistory: [] }),
   clearLogs: () => set({ logs: [] }),

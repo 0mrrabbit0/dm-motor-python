@@ -8,6 +8,8 @@ import {
   FloppyDisk,
   GearSix,
   HandGrabbing,
+  HardDrives,
+  MagnifyingGlass,
   Minus,
   Pulse,
   Record,
@@ -23,6 +25,7 @@ import {
   isTauri,
   listenBackend,
   saveSnapshot,
+  scanTactileSensors,
   sendCommand,
   spawnBackend,
   startBrowserPreview,
@@ -33,7 +36,7 @@ import { ControlPage } from "./pages/ControlPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
 import { MonitorPage } from "./pages/MonitorPage";
 import { useStudioStore } from "./store";
-import type { SourceOptions, Workspace } from "./types";
+import type { SourceOptions, Workspace, XenseDevice } from "./types";
 
 const workspaces: Array<{
   id: Workspace;
@@ -67,34 +70,132 @@ function WindowControls() {
 
 function SourceDialog() {
   const sourceDialogOpen = useStudioStore((state) => state.sourceDialogOpen);
+  const sourceDialogPreferredMode = useStudioStore((state) => state.sourceDialogPreferredMode);
   const setSourceDialogOpen = useStudioStore((state) => state.setSourceDialogOpen);
   const sourceOptions = useStudioStore((state) => state.sourceOptions);
   const setSourceOptions = useStudioStore((state) => state.setSourceOptions);
   const [draft, setDraft] = useState<SourceOptions>(sourceOptions);
-  useEffect(() => setDraft(sourceOptions), [sourceOptions, sourceDialogOpen]);
-  const canApply = draft.mode !== "replay" || draft.replays.some((path) => path.trim());
-  const apply = async () => {
-    setSourceOptions(draft);
-    setSourceDialogOpen(false);
-    if (isTauri()) await spawnBackend(draft);
+  const [devices, setDevices] = useState<XenseDevice[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [scanAttempted, setScanAttempted] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  useEffect(
+    () => setDraft(
+      sourceDialogPreferredMode
+        ? { ...sourceOptions, mode: sourceDialogPreferredMode }
+        : sourceOptions,
+    ),
+    [sourceDialogPreferredMode, sourceOptions, sourceDialogOpen],
+  );
+  const scan = useCallback(async () => {
+    setScanAttempted(true);
+    if (!isTauri()) return;
+    setScanning(true);
+    setScanError(null);
+    try {
+      setDevices(await scanTactileSensors());
+    } catch (error) {
+      setDevices([]);
+      setScanError(String(error));
+    } finally {
+      setScanning(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!sourceDialogOpen) {
+      setScanAttempted(false);
+      return;
+    }
+    if (draft.mode === "live" && !scanAttempted && !scanning) {
+      void scan();
+    }
+  }, [draft.mode, scan, scanAttempted, scanning, sourceDialogOpen]);
+  const duplicateSerials = Boolean(
+    draft.serials[0]?.trim()
+      && draft.serials[0]?.trim() === draft.serials[1]?.trim(),
+  );
+  const canApply = !applying
+    && !scanning
+    && !duplicateSerials
+    && (draft.mode !== "replay" || draft.replays.some((path) => path.trim()));
+  const assignDevice = (serial: string, side: 0 | 1) => {
+    const serials = [draft.serials[0] || "", draft.serials[1] || ""];
+    const otherSide = side === 0 ? 1 : 0;
+    if (serials[otherSide] === serial) serials[otherSide] = "";
+    serials[side] = serials[side] === serial ? "" : serial;
+    setDraft({ ...draft, serials });
   };
+  const apply = async () => {
+    setApplying(true);
+    setConnectError(null);
+    try {
+      if (isTauri()) await spawnBackend(draft);
+      setSourceOptions(draft);
+      setSourceDialogOpen(false);
+    } catch (error) {
+      setConnectError(String(error));
+    } finally {
+      setApplying(false);
+    }
+  };
+  const applyLabel = draft.mode === "live"
+    ? "连接传感器"
+    : draft.mode === "observe"
+      ? "接入共享流"
+      : draft.mode === "replay"
+        ? "载入记录"
+        : "启动模拟";
   return (
     <Modal
       open={sourceDialogOpen}
       onOpenChange={setSourceDialogOpen}
       title="配置触觉数据源"
-      description="重启 Python 硬件引擎并建立新的采集会话。"
-      footer={<><Button intent="ghost" onClick={() => setSourceDialogOpen(false)}>取消</Button><Button intent="primary" icon={<ArrowsClockwise />} disabled={!canApply} onClick={() => void apply()}>重新连接</Button></>}
+      description="共享观察不会打开设备；直接硬件模式会独占所选传感器。"
+      footer={<><Button intent="ghost" onClick={() => setSourceDialogOpen(false)}>取消</Button><Button intent="primary" icon={<ArrowsClockwise className={applying ? "is-spinning" : ""} />} disabled={!canApply} onClick={() => void apply()}>{applying ? "正在连接" : applyLabel}</Button></>}
     >
       <div className="source-mode">
-        <button className={cx(draft.mode === "live" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "live" })}><Crosshair size={24} /><span><strong>实时硬件</strong><small>自动检测或指定一到两个序列号</small></span></button>
+        <button className={cx(draft.mode === "observe" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "observe" })}><Pulse size={24} /><span><strong>共享观察</strong><small>订阅控制程序，不占用 Xense 设备</small></span></button>
+        <button className={cx(draft.mode === "live" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "live" })}><Crosshair size={24} /><span><strong>主动连接</strong><small>由 Viewer 打开一个或两个 Xense 传感器</small></span></button>
         <button className={cx(draft.mode === "mock" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "mock" })}><SlidersHorizontal size={24} /><span><strong>确定性模拟</strong><small>无需硬件，用于界面与流程验证</small></span></button>
         <button className={cx(draft.mode === "replay" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "replay" })}><FilmStrip size={24} /><span><strong>记录回放</strong><small>载入一个或两个样本目录</small></span></button>
       </div>
-      {draft.mode === "live" ? (
-        <div className="source-fields">
-          <Field label="左侧 Xense 序列号" placeholder="留空自动检测" value={draft.serials[0] || ""} onChange={(event) => setDraft({ ...draft, serials: [event.target.value, draft.serials[1] || ""] })} />
-          <Field label="右侧 Xense 序列号" placeholder="可选" value={draft.serials[1] || ""} onChange={(event) => setDraft({ ...draft, serials: [draft.serials[0] || "", event.target.value] })} />
+      {draft.mode === "observe" ? null : draft.mode === "live" ? (
+        <div className="direct-source">
+          <div className="source-ownership">
+            <HardDrives size={20} weight="duotone" />
+            <span><strong>Viewer 将独占所选设备</strong><small>连接后，其他程序不能再次打开这些传感器；切回共享观察即可释放。</small></span>
+          </div>
+          <div className="source-discovery">
+            <div className="source-discovery__head">
+              <span><strong>可用传感器</strong><small>{scanning ? "正在扫描 USB 设备" : `检测到 ${devices.length} 个设备`}</small></span>
+              <Button intent="ghost" icon={<MagnifyingGlass />} disabled={scanning} onClick={() => void scan()}>{scanning ? "扫描中" : "重新扫描"}</Button>
+            </div>
+            <div className="device-list">
+              {devices.map((device) => {
+                const left = draft.serials[0] === device.serial_number;
+                const right = draft.serials[1] === device.serial_number;
+                return (
+                  <div className={cx("device-row", (left || right) && "is-assigned")} key={device.serial_number}>
+                    <span className="device-row__icon"><StatusDot state="online" /></span>
+                    <span className="device-row__identity"><strong>{device.serial_number}</strong><small>Camera {String(device.camera_id)}</small></span>
+                    <span className="device-row__assignment">
+                      <button className={cx(left && "is-selected")} aria-pressed={left} onClick={() => assignDevice(device.serial_number, 0)}>左侧</button>
+                      <button className={cx(right && "is-selected")} aria-pressed={right} onClick={() => assignDevice(device.serial_number, 1)}>右侧</button>
+                    </span>
+                  </div>
+                );
+              })}
+              {!scanning && !devices.length && !scanError && <div className="device-list__empty">未检测到 Xense 传感器，可重新扫描或手动填写序列号。</div>}
+              {scanError && <div className="device-list__error">扫描失败：{scanError}</div>}
+            </div>
+          </div>
+          <div className="source-fields">
+            <Field label="左侧序列号" placeholder="留空时自动选择" value={draft.serials[0] || ""} onChange={(event) => setDraft({ ...draft, serials: [event.target.value, draft.serials[1] || ""] })} />
+            <Field label="右侧序列号" placeholder="可选" value={draft.serials[1] || ""} onChange={(event) => setDraft({ ...draft, serials: [draft.serials[0] || "", event.target.value] })} />
+          </div>
+          {duplicateSerials && <div className="source-error">左右两侧不能选择同一个传感器。</div>}
         </div>
       ) : draft.mode === "mock" ? (
         <div className="sensor-count"><span>模拟通道数</span><div><button className={cx(draft.sensorCount === 1 && "is-selected")} onClick={() => setDraft({ ...draft, sensorCount: 1 })}>1</button><button className={cx(draft.sensorCount === 2 && "is-selected")} onClick={() => setDraft({ ...draft, sensorCount: 2 })}>2</button></div></div>
@@ -104,7 +205,8 @@ function SourceDialog() {
           <Field label="第二路记录目录" placeholder="可选" value={draft.replays[1] || ""} onChange={(event) => setDraft({ ...draft, replays: [draft.replays[0] || "", event.target.value] })} />
         </div>
       )}
-      <Toggle checked={draft.inference} onCheckedChange={(inference) => setDraft({ ...draft, inference })} label="请求深度、力场与矢量推理输出" />
+      {draft.mode !== "observe" && <Toggle checked={draft.inference} onCheckedChange={(inference) => setDraft({ ...draft, inference })} label="请求深度、力场与矢量推理输出" />}
+      {connectError && <div className="source-error">连接失败：{connectError}</div>}
     </Modal>
   );
 }
