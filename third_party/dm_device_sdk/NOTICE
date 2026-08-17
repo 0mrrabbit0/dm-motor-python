@@ -4,9 +4,9 @@ DM Device SDK third-party notice
 Component: DM Device SDK
 Declared integration version: 1.1.0
 Upstream: https://gitee.com/kit-miao/dm-tools
-Contents: C headers and prebuilt Linux libraries used by the DM-USB2FDCAN adapter
+Contents: CPython 3.10 x86_64 ``usb_class`` extension used by DM-USB2FDCAN
 
-These files are third-party materials and are not relicensed under this
+This file is third-party material and is not relicensed under this
 repository's MIT License. Distribution must comply with the terms supplied by
 the vendor. The upstream package available to this repository did not include
 a standalone license text; obtain and review the vendor's current terms before

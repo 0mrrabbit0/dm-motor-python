@@ -22,13 +22,13 @@
     <h2 class="section-header" id="public-members">Public Member Functions</h2>
     <table class="member-table">
       <tbody>
-        <tr><td class="member-type"></td><td class="member-name"><a href="#constructor">Gripper</a> (can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True)<span class="member-desc">[Blocking] 打开 USB-CANFD、加载标定并创建夹爪控制器。 <a class="more" href="#constructor">More...</a></span></td></tr>
+        <tr><td class="member-type"></td><td class="member-name"><a href="#constructor">Gripper</a> (can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True, *, device_id=None, hardware=None)<span class="member-desc">[Blocking] 打开 USB-CANFD、加载标定并创建夹爪控制器。 <a class="more" href="#constructor">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#set-position">set_position</a> (percent, force_limit=None, speed=1.0)<span class="member-desc">[Non-blocking] 按百分比移动，或以指定最大力矩执行限力位置控制。 <a class="more" href="#set-position">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#set-torque">set_torque</a> (torque)<span class="member-desc">[Non-blocking] 进入恒力矩模式。 <a class="more" href="#set-torque">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#stop">stop</a> ()<span class="member-desc">[Non-blocking] 停止当前命令并保持当前位置。 <a class="more" href="#stop">More...</a></span></td></tr>
         <tr><td class="member-type">dict</td><td class="member-name"><a href="#get-state">get_state</a> ()<span class="member-desc">[Non-blocking] 获取最近的夹爪状态。 <a class="more" href="#get-state">More...</a></span></td></tr>
         <tr><td class="member-type">bool</td><td class="member-name"><a href="#wait-until-reached">wait_until_reached</a> (timeout=5.0)<span class="member-desc">[Blocking] 等待位置轨迹完成或超时。 <a class="more" href="#wait-until-reached">More...</a></span></td></tr>
-        <tr><td class="member-type">None</td><td class="member-name"><a href="#calibrate">calibrate</a> ()<span class="member-desc">[Blocking, interactive] 寻找机械极限并重新生成标定。 <a class="more" href="#calibrate">More...</a></span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#calibrate">calibrate</a> (output_path=None)<span class="member-desc">[Blocking, interactive] 对已配置夹爪重新寻找机械极限并更新标定。 <a class="more" href="#calibrate">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#close">close</a> ()<span class="member-desc">[Blocking] 禁用电机并关闭 USB-CANFD。 <a class="more" href="#close">More...</a></span></td></tr>
       </tbody>
     </table>
@@ -43,24 +43,26 @@
 
     <h2 class="section-header" id="detailed-description">Detailed Description</h2>
     <p><code>Gripper</code> 是 SDK 的稳定公开入口。构造函数会枚举 USB VID/PID <code>34b7:6877</code>，在未指定 <code>adapter_sn</code> 时读取第一个适配器的真实序列号，然后以 1 Mbps 仲裁域和 5 Mbps 数据域打开 CAN-FD。</p>
-    <p>默认加载随包提供的标定和摩擦模型。当前交付标定为：闭合角 <code>0.0 rad</code>、全开角 <code>4.449530785 rad</code>、开口行程 <code>51.0 mm</code>。</p>
+    <p>机械标定属于每台设备的外部配置，不随包提供。机构类型默认从标定读取；摩擦模型仅在显式传入 <code>friction_path</code> 时加载。</p>
     <div class="notice"><strong>推荐用法</strong>使用 <code>with Gripper() as gripper:</code>，确保正常退出与异常路径都会禁用电机并释放 USB 设备。</div>
     <p>Definition in module <a href="namespaces.html#dm-gripper">dm_gripper</a>.</p>
 
     <h2 class="section-header">Constructor &amp; Member Function Documentation</h2>
 
     <article class="memdoc" id="constructor">
-      <table class="memname"><tr><td>dm_gripper.Gripper</td><td class="params">(can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True)</td></tr></table>
+      <table class="memname"><tr><td>dm_gripper.Gripper</td><td class="params">(can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True, *, device_id=None, hardware=None)</td></tr></table>
       <div class="memdoc-body">
-        <p>打开适配器、创建控制器、加载标定与摩擦模型，并根据 <code>auto_enable</code> 决定是否使能电机。</p>
+        <p>打开适配器、创建控制器、加载外部标定和可选摩擦模型，并根据 <code>auto_enable</code> 决定是否使能电机。</p>
         <div class="parameter-title">Parameters</div>
         <table class="params-table">
           <tr><td>can_id</td><td>电机 CAN ID，默认 <code>0x01</code>。</td></tr>
           <tr><td>mst_id</td><td>电机反馈 ID，默认 <code>0x11</code>。</td></tr>
           <tr><td>adapter_sn</td><td>USB-CANFD 序列号。<code>None</code> 表示自动枚举并读取真实序列号。</td></tr>
-          <tr><td>calib_path</td><td>自定义标定 JSON 路径；<code>None</code> 使用随包标定。</td></tr>
-          <tr><td>friction_path</td><td>自定义摩擦模型路径；<code>None</code> 使用随包模型。</td></tr>
+          <tr><td>calib_path</td><td>设备标定 JSON 路径；<code>None</code> 使用环境变量或标准配置路径。</td></tr>
+          <tr><td>friction_path</td><td>可选摩擦模型路径；<code>None</code> 表示不启用摩擦补偿。</td></tr>
           <tr><td>auto_enable</td><td>初始化完成后是否自动使能，默认 <code>True</code>。</td></tr>
+          <tr><td>device_id</td><td>标准配置根目录下的可选设备配置标识。</td></tr>
+          <tr><td>hardware</td><td>可选 <code>HardwareConfig</code>；机构默认从机械标定读取。</td></tr>
         </table>
         <div class="parameter-title">Raises</div>
         <table class="params-table">
@@ -87,7 +89,7 @@
           <pre><code>gripper.set_position(80, speed=1.0)
 gripper.set_position(0, force_limit=0.5)</code></pre>
         </div>
-        <p>重复下发相同位置目标不会重启轨迹。Referenced by <a href="examples.html#position-control">01_position_control.py</a>, <a href="examples.html#force-limited">02_force_limited_grip.py</a> and <a href="examples.html#keyboard-position">05_keyboard_position_control.py</a>.</p>
+        <p>重复下发相同位置目标不会重启轨迹。Referenced by <a href="examples.html#position-control">01_position_control.py</a> and <a href="examples.html#force-limited">02_force_limited_grip.py</a>.</p>
       </div>
     </article>
 
@@ -122,7 +124,7 @@ gripper.set_position(0, force_limit=0.5)</code></pre>
             <tr><td><code>position</code></td><td>float | None</td><td>开口百分比，0—100</td></tr>
             <tr><td><code>torque</code></td><td>float</td><td>当前力矩，Nm</td></tr>
             <tr><td><code>velocity</code></td><td>float</td><td>当前角速度，rad/s</td></tr>
-            <tr><td><code>mode</code></td><td>str</td><td><code>position</code>、<code>torque</code> 或 <code>hybrid</code></td></tr>
+            <tr><td><code>mode</code></td><td>str</td><td><code>position</code>、<code>torque</code> 或 <code>force_limited_position</code></td></tr>
             <tr><td><code>is_moving</code></td><td>bool</td><td>速度绝对值是否大于 0.1 rad/s</td></tr>
             <tr><td><code>error</code></td><td>int</td><td>电机反馈错误码；1 表示正常使能，0 表示未使能，9 表示欠压</td></tr>
             <tr><td><code>temperature</code></td><td>int</td><td>MOS 温度，°C</td></tr>
@@ -143,10 +145,10 @@ gripper.set_position(0, force_limit=0.5)</code></pre>
     </article>
 
     <article class="memdoc" id="calibrate">
-      <table class="memname"><tr><td>calibrate</td><td class="params">()</td></tr></table>
+      <table class="memname"><tr><td>calibrate</td><td class="params">(output_path=None)</td></tr></table>
       <div class="memdoc-body">
-        <p>交互式寻找机械极限并设置零点。标定结果写入 SDK 标定文件和项目根目录标定文件。</p>
-        <div class="notice warning"><strong>维护操作</strong>交付版本已经内置目标夹爪标定。只有机械结构、安装方向或零点变化时才执行；操作前必须清空夹爪工作区。</div>
+        <p>对已配置夹爪交互式重新寻找机械极限并设置零点。<code>output_path=None</code> 覆盖当前实例的外部标定，指定路径时写入新文件；不会修改 SDK 包。</p>
+        <div class="notice warning"><strong>维护操作</strong>首次没有任何标定的新机构使用 Tactile Studio commissioning 流程。重新标定前必须清空夹爪工作区。</div>
         <p><span class="return-label">Returns</span> <code>None</code>。</p>
       </div>
     </article>

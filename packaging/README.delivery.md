@@ -1,8 +1,8 @@
 # DM Gripper SDK 0.2.1
 
-DM-J4310 齿轮齿条平行夹爪的正式二进制 Python SDK，提供位置、转矩、状态读取，以及双千觉光子触觉传感器驱动的未知宽度连续恒力抓取。
+面向齿轮齿条和丝杠平行夹爪的正式二进制 Python SDK，提供位置、转矩、状态读取，以及双千觉光子触觉传感器驱动的未知宽度连续恒力抓取。
 
-夹爪标定作为外部设备配置保存在 `configs/gripper_calibration.json`，不再嵌入 SDK wheel。更换电机或重新标定后只需替换 JSON，不需要重新构建 SDK。一键安装器在独立的 `dm_xense` Conda 环境中统一安装 Python、CUDA、cuDNN、XenseSDK、达妙 SDK 及锁定依赖，避免系统 Python、用户级包和 GPU 动态库相互污染。触觉推理强制使用 NVIDIA GPU，不允许降级到 CPU。
+夹爪标定是交付包之外的设备配置，默认放在 `/etc/dm-gripper/gripper_calibration.json` 或用户 XDG 配置目录。更换电机、机构或重新标定后只需替换 JSON，不需要重新构建 SDK。一键安装器在独立的 `dm_xense` Conda 环境中统一安装 Python、CUDA、cuDNN、XenseSDK、达妙 SDK 及锁定依赖，避免系统 Python、用户级包和 GPU 动态库相互污染。触觉推理强制使用 NVIDIA GPU，不允许降级到 CPU。
 
 ## 支持环境
 
@@ -11,7 +11,7 @@ DM-J4310 齿轮齿条平行夹爪的正式二进制 Python SDK，提供位置、
 | 操作系统 | Ubuntu 22.04 LTS |
 | CPU | x86_64 / amd64 |
 | Python | CPython 3.10 |
-| 夹爪 | DM-J4310 齿轮齿条平行夹爪 |
+| 夹爪 | 齿轮齿条 / 丝杠平行夹爪；当前内置电机驱动为 DM-J4310 |
 | 适配器 | DM-USB2FDCAN，1 Mbps / 5 Mbps CAN-FD |
 | 触觉传感器 | 双千觉光子触觉，XenseSDK 2.1.2 |
 | 已验证 GPU | NVIDIA GeForce RTX 4090 24 GB；其他型号需单独回归 |
@@ -34,8 +34,6 @@ dm-gripper-sdk-0.2.1/
 │   ├── dm-gripper-sdk_0.2.1_amd64.deb
 │   └── dm_gripper_sdk-0.2.1-cp310-cp310-linux_x86_64.whl
 ├── configs/
-│   ├── gripper_calibration.json
-│   ├── tactile_control.json
 │   └── tactile_control.template.json
 ├── requirements/
 │   ├── tactile-runtime.lock
@@ -59,9 +57,6 @@ sha256sum -c SHA256SUMS
 ```
 
 所有条目必须显示 `OK`。
-
-`configs/gripper_calibration.json` 是可更换的设备数据，刻意不写入固定的
-`SHA256SUMS`；校验覆盖 SDK 安装包、触觉配置、文档和示例。
 
 ### 2. 完整 SDK（推荐，一键 Conda 环境）
 
@@ -112,8 +107,6 @@ sudo apt remove dm-gripper-sdk
 
 CUDA Toolkit 12.9 和 cuDNN 9.14 由安装器放入 `dm_xense`，不再要求客户机管理员预装 `/usr/local/cuda-12.9`。以下命令用于部署验收：
 
-以下命令用于部署验收：
-
 ```bash
 nvidia-smi
 ./run.sh -c "import onnxruntime as ort; print(ort.get_available_providers())"
@@ -131,6 +124,26 @@ nvidia-smi
 
 普通用户没有 USB 权限时，应由管理员配置 udev 规则，不要长期使用 root 运行机器人业务程序。
 
+机械标定完成后，将 Studio 生成的设备文件安装到标准位置，例如：
+
+```bash
+sudo install -Dm644 /path/to/gripper_calibration.json \
+  /etc/dm-gripper/gripper_calibration.json
+```
+
+不使用系统目录时，也可设置 `DM_GRIPPER_CALIBRATION` 指向该文件。标定中的
+`mechanism` 会自动选择 `rack_and_pinion` 或 `lead_screw` 机构策略。
+
+触觉配置同样属于设备数据。交付包只包含未验证模板；使用
+`examples/06_tactile_force_calibration.py` 为实际左右传感器生成配置：
+
+```bash
+./run.sh examples/06_tactile_force_calibration.py \
+  --left LEFT_SENSOR_SERIAL \
+  --right RIGHT_SENSOR_SERIAL \
+  --output configs/tactile_control.json
+```
+
 ## 快速开始
 
 ### 位置控制
@@ -138,7 +151,7 @@ nvidia-smi
 ```python
 from dm_gripper import Gripper
 
-with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
+with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
     gripper.set_position(100, speed=1.0)
     if not gripper.wait_until_reached(timeout=5.0):
         raise TimeoutError("gripper did not reach target")
@@ -150,7 +163,7 @@ with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
 ```python
 from dm_gripper import Gripper
 
-with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
+with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
     gripper.connect_tactile(
         "OG001765",
         "OG001764",
@@ -178,7 +191,6 @@ with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
 ./run.sh examples/02_force_limited_grip.py
 ./run.sh examples/03_monitor_state.py
 ./run.sh examples/04_torque_control.py
-./run.sh examples/05_keyboard_position_control.py
 ```
 
 视触觉示例（运行过 `./install.sh` 后直接执行）：
@@ -226,10 +238,10 @@ xdg-open docs/index.html
 
 ## 标定与配置
 
-- `configs/gripper_calibration.json` 是可替换的设备配置，不会写入 SDK wheel。换电机后替换此文件，或通过 `Gripper(calib_path=...)` / `DM_GRIPPER_CALIBRATION` 指向另一份标定。
-- 当前 `stroke_mm` 为 `null`，百分比控制有效，但毫米开口状态不可用。
-- `configs/tactile_control.json` 绑定本次交付的左右传感器序列号及实测控制参数。
-- `configs/tactile_control.template.json` 用于新硬件开始标定，不能通过手工设置 `validated=true` 跳过校准。
+- `gripper_calibration.json` 是包外的设备配置，不会写入 SDK wheel 或交付目录。换电机或机构后由 Studio 重新生成，或通过 `Gripper(calib_path=...)` / `DM_GRIPPER_CALIBRATION` 指向对应标定。
+- 标定必须包含 `schema_version: 1` 和 `mechanism`；`stroke_mm` 可为 `null`，此时百分比控制有效，但毫米开口状态不可用。
+- `configs/tactile_control.template.json` 是新传感器标定起点，默认未验证，不能直接用于力控。
+- 标定生成的 `configs/tactile_control.json` 绑定实际左右传感器，属于设备数据，不随 SDK 重打包。
 
 ## 常见问题
 

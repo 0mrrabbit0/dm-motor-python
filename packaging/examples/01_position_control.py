@@ -7,11 +7,6 @@ from pathlib import Path
 from dm_gripper import Gripper
 
 
-DEFAULT_CALIBRATION = (
-    Path(__file__).resolve().parents[1] / "configs/gripper_calibration.json"
-)
-
-
 def move_and_wait(gripper: Gripper, percent: float, speed: float = 0.6) -> None:
     print(f"Moving to {percent:.0f}% ...")
     gripper.set_position(percent, speed=speed)
@@ -22,9 +17,14 @@ def move_and_wait(gripper: Gripper, percent: float, speed: float = 0.6) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--calibration", type=Path, default=DEFAULT_CALIBRATION)
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        help="device calibration JSON; otherwise use the configured standard path",
+    )
     args = parser.parse_args()
-    with Gripper(calib_path=str(args.calibration)) as gripper:
+    calibration = None if args.calibration is None else str(args.calibration)
+    with Gripper(calib_path=calibration) as gripper:
         move_and_wait(gripper, 100)
         move_and_wait(gripper, 50)
         move_and_wait(gripper, 20)

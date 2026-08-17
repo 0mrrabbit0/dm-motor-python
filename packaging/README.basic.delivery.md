@@ -1,6 +1,6 @@
-# DM Gripper SDK 0.1.5（基础版）
+# DM Gripper SDK @SDK_VERSION@（基础版）
 
-面向 DM-J4310 齿轮齿条平行夹爪的二进制 Python SDK，提供位置控制、限力位置控制、恒力矩控制和状态读取。本交付不包含触觉接口、XenseSDK、CUDA、ONNX Runtime 或触觉示例。
+面向齿轮齿条和丝杠平行夹爪的二进制 Python SDK，提供位置控制、限力位置控制、恒力矩控制和状态读取。本交付不包含触觉接口、XenseSDK、CUDA、ONNX Runtime 或触觉示例。
 
 SDK 与电机标定已经解耦：wheel 和 Debian 包内不包含任何电机的 `gripper_calibration.json`。更换电机或重新标定后只需替换外部 JSON，不需要重新构建或安装 SDK。
 
@@ -18,21 +18,17 @@ SDK 与电机标定已经解耦：wheel 和 Debian 包内不包含任何电机�
 ## 交付目录
 
 ```text
-dm-gripper-sdk-0.1.5-basic/
+dm-gripper-sdk-@SDK_VERSION@-basic/
 ├── README.md
 ├── SHA256SUMS
 ├── packages/
-│   ├── dm-gripper-sdk_0.1.5_amd64.deb
-│   └── dm_gripper_sdk-0.1.5-cp310-cp310-linux_x86_64.whl
-├── configs/
-│   ├── README.md
-│   └── gripper_calibration.json
+│   ├── dm-gripper-sdk_@SDK_VERSION@_amd64.deb
+│   └── dm_gripper_sdk-@SDK_VERSION@-cp310-cp310-linux_x86_64.whl
 ├── examples/
 │   ├── 01_position_control.py
 │   ├── 02_force_limited_grip.py
 │   ├── 03_monitor_state.py
-│   ├── 04_torque_control.py
-│   └── 05_keyboard_position_control.py
+│   └── 04_torque_control.py
 └── docs/
     └── index.html
 ```
@@ -45,26 +41,23 @@ dm-gripper-sdk-0.1.5-basic/
 sha256sum -c SHA256SUMS
 ```
 
-`configs/gripper_calibration.json` 是可更换的设备数据，刻意不写入固定的
-`SHA256SUMS`；校验覆盖 SDK 安装包、文档和示例。
-
 推荐通过 Debian 包安装，不需要虚拟环境：
 
 ```bash
-sudo apt install ./packages/dm-gripper-sdk_0.1.5_amd64.deb
+sudo apt install ./packages/dm-gripper-sdk_@SDK_VERSION@_amd64.deb
 python3 -c "import dm_gripper; print(dm_gripper.__version__)"
 ```
 
-预期输出 `0.1.5`。wheel 备用安装方式：
+预期输出 `@SDK_VERSION@`。wheel 备用安装方式：
 
 ```bash
 python3.10 -m pip install --upgrade \
-  ./packages/dm_gripper_sdk-0.1.5-cp310-cp310-linux_x86_64.whl
+  ./packages/dm_gripper_sdk-@SDK_VERSION@-cp310-cp310-linux_x86_64.whl
 ```
 
 ## 为电机配置标定
 
-每套电机与夹爪完成 `gripper_demo.py` 选项 9 后都会生成自己的 `gripper_calibration.json`。将它作为设备配置保存，不要写回 SDK wheel。
+每套电机与夹爪都必须在 Tactile Studio 的机械标定工作区生成自己的 `gripper_calibration.json`。文件必须声明 `schema_version: 1` 和机构类型 `rack_and_pinion` 或 `lead_screw`；将它作为设备配置保存，不要写回 SDK wheel。
 
 单夹爪程序推荐直接传路径：
 
@@ -90,7 +83,7 @@ python3 my_gripper_app.py
 
 找不到标定时 SDK 会在打开 USB 前报错，不会退回某台电机的内置标定。一个进程控制多套夹爪时，应为每个 `Gripper` 实例显式传入不同的 `calib_path`。
 
-交付目录中的示例默认读取 `configs/gripper_calibration.json`。换电机后可直接替换此文件，或者使用：
+示例默认使用上述环境变量或标准配置路径，也可以逐次显式指定：
 
 ```bash
 python3 examples/01_position_control.py \
@@ -102,7 +95,7 @@ python3 examples/01_position_control.py \
 ```python
 from dm_gripper import Gripper
 
-with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
+with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
     gripper.set_position(100, speed=0.6)
     if not gripper.wait_until_reached(timeout=5.0):
         raise TimeoutError("gripper did not reach target")
@@ -116,10 +109,7 @@ python3 examples/01_position_control.py
 python3 examples/02_force_limited_grip.py
 python3 examples/03_monitor_state.py
 python3 examples/04_torque_control.py
-python3 examples/05_keyboard_position_control.py
 ```
-
-键盘示例使用 `o` 打开、`c` 闭合、`s` 停止、`p` 查看状态、`q` 退出。
 
 ## API 查询
 

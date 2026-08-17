@@ -13,10 +13,10 @@
   <div class="page-title"><h1>DM Gripper SDK</h1></div>
 
   <main class="contents" id="doc-content">
-    <p class="brief">DM Gripper SDK 是面向 DM4310 机器人末端夹爪的 Python 控制库，提供位置、限力位置、恒力矩、状态读取与生命周期管理接口。</p>
+    <p class="brief">DM Gripper SDK 是面向齿轮齿条和丝杠平行夹爪的 Python 控制库，提供位置、限力位置、恒力矩、状态读取与生命周期管理接口。</p>
 
     <h2>References</h2>
-    <p><a href="classdm__gripper_1_1Gripper.html">Gripper Class Reference</a> 是主要 API 参考，包含全部公开方法、参数、返回值与调用约束。随包 <a href="examples.html">Examples</a> 提供五个可直接运行的 Python 示例。</p>
+    <p><a href="classdm__gripper_1_1Gripper.html">Gripper Class Reference</a> 是主要 API 参考，包含全部公开方法、参数、返回值与调用约束。随包 <a href="examples.html">Examples</a> 提供四个可直接运行的 Python 示例。</p>
 
     <h2>Environment Compatibility</h2>
     <table class="compat-table">
@@ -26,7 +26,7 @@
 
     <h2>Important Notice</h2>
     <div class="notice warning"><strong>首次运行</strong>夹爪工作区必须无人、无易碎物体；确认 CAN_H、CAN_L、GND、终端电阻与电机供电正确，并退出会占用适配器的 DMTool 或其他控制进程。</div>
-    <div class="notice"><strong>0.1.4 开限位保护</strong>机械全开标定为 <code>4.430457007705806 rad</code>；正常控制在其内侧保留 <code>0.02 rad</code> 软件边界，重复全开命令不会重启轨迹。</div>
+    <div class="notice"><strong>设备标定</strong>机械限位来自外部 <code>gripper_calibration.json</code>；更换电机或夹爪后必须重新标定，不需要重新构建 SDK。</div>
 
     <h2>Quick Start - Python</h2>
     <h3>Install the Python package</h3>
@@ -40,12 +40,12 @@ python3 -c "import dm_gripper; print(dm_gripper.__version__)"</code></pre>
     <div class="notice"><strong>Expected</strong>版本命令应输出 <code>0.1.4</code>。</div>
 
     <h3>Use the installed Python package</h3>
-    <p>实例化 <a href="classdm__gripper_1_1Gripper.html">Gripper</a> 时会寻找 USB <code>34b7:6877</code>，读取适配器序列号，打开 CAN-FD，并加载随包标定。</p>
+    <p>实例化 <a href="classdm__gripper_1_1Gripper.html">Gripper</a> 时会寻找 USB <code>34b7:6877</code>，读取适配器序列号，打开 CAN-FD，并加载指定的外部标定。</p>
     <div class="codebox">
       <div class="codebox-head"><span>Python</span><button class="copy-code" type="button">Copy</button></div>
       <pre><code>from dm_gripper import Gripper
 
-with Gripper() as gripper:
+with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
     gripper.set_position(100, speed=1.0)
     if not gripper.wait_until_reached(timeout=5.0):
         raise TimeoutError("夹爪未按时到位")
@@ -59,8 +59,7 @@ with Gripper() as gripper:
       <pre><code>python3 examples/01_position_control.py
 python3 examples/02_force_limited_grip.py
 python3 examples/03_monitor_state.py
-python3 examples/04_torque_control.py
-python3 examples/05_keyboard_position_control.py</code></pre>
+python3 examples/04_torque_control.py</code></pre>
     </div>
 
     <h2>API Documentation</h2>

@@ -8,16 +8,16 @@ from pathlib import Path
 from dm_gripper import Gripper
 
 
-DEFAULT_CALIBRATION = (
-    Path(__file__).resolve().parents[1] / "configs/gripper_calibration.json"
-)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--calibration", type=Path, default=DEFAULT_CALIBRATION)
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        help="device calibration JSON; otherwise use the configured standard path",
+    )
     args = parser.parse_args()
-    with Gripper(calib_path=str(args.calibration)) as gripper:
+    calibration = None if args.calibration is None else str(args.calibration)
+    with Gripper(calib_path=calibration) as gripper:
         gripper.set_position(100, speed=0.6)
         if not gripper.wait_until_reached(timeout=5.0):
             raise TimeoutError("timed out while opening the gripper")

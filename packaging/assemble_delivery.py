@@ -139,7 +139,7 @@ def _write_checksums(stage: Path) -> None:
     rows = []
     for path in sorted(item for item in stage.rglob("*") if item.is_file()):
         relative = path.relative_to(stage).as_posix()
-        if path.name == "SHA256SUMS" or relative == "configs/gripper_calibration.json":
+        if path.name == "SHA256SUMS":
             continue
         rows.append(f"{sha256(path)}  {relative}")
     (stage / "SHA256SUMS").write_text("\n".join(rows) + "\n", encoding="utf-8")
@@ -151,10 +151,6 @@ def assemble(profile_name: str) -> tuple[Path, Path, Path]:
         raise SystemExit("the studio profile is built by its Tauri pipeline")
     release_version = version()
     wheel, deb = required_artifacts(release_version)
-    calibration = ROOT / "gripper_calibration.json"
-    if not calibration.is_file():
-        raise SystemExit(f"device calibration not found: {calibration}")
-
     delivery_name = f"dm-gripper-sdk-{release_version}{profile['delivery_suffix']}"
     final_dir = DELIVERY_ROOT / delivery_name
     archive = DELIVERY_ROOT / f"{delivery_name}.tar.gz"
@@ -163,7 +159,12 @@ def assemble(profile_name: str) -> tuple[Path, Path, Path]:
 
     with tempfile.TemporaryDirectory(prefix=f".{delivery_name}-", dir=DELIVERY_ROOT) as temp:
         stage = Path(temp) / delivery_name
-        for directory in ("packages", "configs", "requirements", "examples"):
+        directories = ["packages", "examples"]
+        if profile.get("include_tactile_template"):
+            directories.append("configs")
+        if profile.get("requirements"):
+            directories.append("requirements")
+        for directory in directories:
             (stage / directory).mkdir(parents=True, exist_ok=True)
 
         _copy_rendered(
@@ -179,13 +180,8 @@ def assemble(profile_name: str) -> tuple[Path, Path, Path]:
             )
         shutil.copy2(wheel, stage / "packages" / wheel.name)
         shutil.copy2(deb, stage / "packages" / deb.name)
-        shutil.copy2(calibration, stage / "configs/gripper_calibration.json")
-
-        if profile.get("include_tactile_config"):
-            tactile = ROOT / "tactile_control.json"
-            if not tactile.is_file():
-                raise SystemExit(f"tactile configuration not found: {tactile}")
-            shutil.copy2(tactile, stage / "configs/tactile_control.json")
+        if profile.get("include_tactile_template"):
+            tactile = ROOT / "configs/examples/tactile_control.example.json"
             _write_tactile_template(
                 tactile,
                 stage / "configs/tactile_control.template.json",

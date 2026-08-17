@@ -24,42 +24,39 @@ os.chdir(ROOT)
 PROJECT = project()
 SDK_VERSION = version()
 COMPILED_MODULES = {
-    "dm_gripper.adapters.dm_motor.controller",
-    "dm_gripper.adapters.dm_motor.friction",
-    "dm_gripper.adapters.dm_motor.sdk",
-    "dm_gripper.adapters.config.gripper_calibration",
-    "dm_gripper.adapters.tactile.mock",
-    "dm_gripper.adapters.tactile.validation",
-    "dm_gripper.adapters.xense.sensor",
+    "dm_gripper.hal.motor.damiao.controller",
+    "dm_gripper.hal.motor.damiao.device",
+    "dm_gripper.infrastructure.config.calibration",
+    "dm_gripper.infrastructure.config.friction_model",
+    "dm_gripper.hal.tactile.xense.sensor",
+    "dm_gripper.hal.tactile.xense.validation",
     "dm_gripper.api.client",
+    "dm_gripper.api.config",
+    "dm_gripper.api.errors",
+    "dm_gripper.api.models",
     "dm_gripper.application.grasp_service",
-    "dm_gripper.application.live_stream",
     "dm_gripper.application.recording",
     "dm_gripper.application.synchronization",
     "dm_gripper.cli.check_environment",
-    "dm_gripper.domain.control.continuous",
-    "dm_gripper.domain.control.direct_force",
-    "dm_gripper.domain.control.perception",
-    "dm_gripper.domain.control.position",
-    "dm_gripper.domain.control_models",
-    "dm_gripper.domain.errors",
-    "dm_gripper.domain.identification.r0",
-    "dm_gripper.domain.models",
-    "dm_gripper.domain.tactile_models",
-    "dm_gripper.ports.motor",
-    "dm_gripper.ports.tactile",
+    "dm_gripper.core.control.direct_force",
+    "dm_gripper.core.control.friction",
+    "dm_gripper.core.control.perception",
+    "dm_gripper.core.control.position",
+    "dm_gripper.core.control_models",
+    "dm_gripper.core.errors",
+    "dm_gripper.core.kinematics",
+    "dm_gripper.core.models",
+    "dm_gripper.core.tactile_models",
+    "dm_gripper.hal.interfaces.gripper_actuator",
+    "dm_gripper.hal.interfaces.tactile_sensor",
     "dm_gripper.presentation.stream_payload",
+    "dm_gripper.presentation.live_stream",
     "dm_gripper.presentation.studio",
     "dm_gripper.presentation.visualization",
+    "dm_gripper.infrastructure.config.json_store",
     "dm_gripper.runtime.composition",
+    "dm_gripper.hal.registry",
     "dm_gripper.runtime.maintenance",
-    "dm_gripper.runtime.r0_identification",
-}
-
-EXCLUDED_MODULES = {
-    "dm_tactile.r0_identification",
-    "dm_tactile.studio_diagnostics",
-    "dm_tactile.studio_server",
 }
 
 
@@ -72,7 +69,6 @@ class BinaryBuildPy(_build_py):
             item
             for item in modules
             if f"{item[0]}.{item[1]}" not in COMPILED_MODULES
-            and f"{item[0]}.{item[1]}" not in EXCLUDED_MODULES
         ]
 
     def run(self):
@@ -95,8 +91,9 @@ class BinaryBuildPy(_build_py):
         target_dir = (
             Path(self.build_lib)
             / "dm_gripper"
-            / "adapters"
-            / "dm_motor"
+            / "hal"
+            / "motor"
+            / "damiao"
             / "_vendor"
             / arch
         )

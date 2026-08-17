@@ -3,7 +3,7 @@ delivery_suffix = ""
 readme = "packaging/README.delivery.md"
 changelog = "packaging/CHANGELOG.delivery.md"
 docs = "docs/api"
-include_tactile_config = true
+include_tactile_template = true
 requirements = [
     "requirements/tactile-runtime.lock",
     "requirements/tactile-system.lock",
@@ -40,10 +40,6 @@ source = "packaging/examples/03_monitor_state.py"
 [[examples]]
 name = "04_torque_control.py"
 source = "packaging/examples/04_torque_control.py"
-
-[[examples]]
-name = "05_keyboard_position_control.py"
-source = "examples/05_keyboard_position_control.py"
 
 [[examples]]
 name = "06_tactile_force_calibration.py"

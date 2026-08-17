@@ -69,10 +69,9 @@
   const searchEntries = [
     { kind: "P", title: "DM Gripper SDK", desc: "主页与快速开始", url: "index.html", terms: "main install quick start compatibility" },
     { kind: "N", title: "dm_gripper", desc: "公开 Python 模块", url: "namespaces.html#dm-gripper", terms: "module namespace package" },
-    { kind: "N", title: "dm_motor", desc: "内部电机通信模块", url: "namespaces.html#dm-motor", terms: "internal motor usb canfd" },
     { kind: "C", title: "Gripper", desc: "夹爪高层控制类", url: "classdm__gripper_1_1Gripper.html", terms: "class dm_gripper" },
     { kind: "F", title: "Gripper(...)", desc: "构造函数与适配器参数", url: "classdm__gripper_1_1Gripper.html#constructor", terms: "init can_id mst_id adapter_sn calib_path friction_path auto_enable" },
-    { kind: "F", title: "set_position()", desc: "位置与限力位置控制", url: "classdm__gripper_1_1Gripper.html#set-position", terms: "percent force_limit speed hybrid opening close" },
+    { kind: "F", title: "set_position()", desc: "位置与限力位置控制", url: "classdm__gripper_1_1Gripper.html#set-position", terms: "percent force_limit speed force limited position opening close" },
     { kind: "F", title: "set_torque()", desc: "恒力矩控制", url: "classdm__gripper_1_1Gripper.html#set-torque", terms: "torque force nm" },
     { kind: "F", title: "stop()", desc: "停止并保持当前位置", url: "classdm__gripper_1_1Gripper.html#stop", terms: "hold stop" },
     { kind: "F", title: "get_state()", desc: "读取夹爪状态", url: "classdm__gripper_1_1Gripper.html#get-state", terms: "position velocity mode error temperature state" },
@@ -85,7 +84,6 @@
     { kind: "E", title: "02_force_limited_grip.py", desc: "限力夹持示例", url: "examples.html#force-limited", terms: "example force limit grip" },
     { kind: "E", title: "03_monitor_state.py", desc: "状态监控示例", url: "examples.html#monitor-state", terms: "example state monitor" },
     { kind: "E", title: "04_torque_control.py", desc: "恒力矩示例", url: "examples.html#torque-control", terms: "example torque stop finally" },
-    { kind: "E", title: "05_keyboard_position_control.py", desc: "键盘模拟 3D 鼠标纯位置开合", url: "examples.html#keyboard-position", terms: "example keyboard spacemouse open close position" }
   ];
 
   const searchInput = document.querySelector("#doc-search");
