@@ -22,17 +22,18 @@ ${python_bin} -c 'import Cython, wheel' 2>/dev/null || {
 }
 
 cd "${project_root}"
-sdk_version="0.2.0"
+sdk_version="$(${python_bin} -c 'import sys; sys.path.insert(0, "src"); from dm_gripper._version import __version__; print(__version__)')"
 wheel_path="dist/sdk/dm_gripper_sdk-${sdk_version}-cp310-cp310-linux_x86_64.whl"
+rm -rf "${project_root}/build/sdk_wheel" "${project_root}/build/sdk_cython"
 if [[ -e "${wheel_path}" ]]; then
     rm -f "${wheel_path}"
 fi
-${python_bin} sdk_build/setup.py bdist_wheel --dist-dir dist/sdk
+${python_bin} packaging/setup.py bdist_wheel --dist-dir dist/sdk
 if [[ ! -f "${wheel_path}" ]]; then
     echo "SDK build did not create the expected wheel: ${wheel_path}" >&2
     exit 1
 fi
-${python_bin} sdk_build/build_deb.py
+${python_bin} packaging/build_deb.py
 
 echo
 echo "SDK wheel and Debian package created in ${project_root}/dist/sdk"

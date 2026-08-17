@@ -1,0 +1,3 @@
+id = "studio"
+application = "apps/tactile_studio"
+description = "Tauri desktop application profile built independently from the SDK wheel."

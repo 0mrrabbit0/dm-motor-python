@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-import json
-from importlib import import_module, resources
+from importlib import import_module
+import os
 from pathlib import Path
 
-from dm_gripper import Gripper, __version__
+from dm_gripper import (
+    AdmittanceConfig,
+    AdmittanceProfile,
+    Gripper,
+    SlipControlConfig,
+    __version__,
+)
 import dm_motor.sdk as motor_sdk
+from dm_gripper.adapters.dm_motor import sdk as canonical_motor_sdk
 
 
 try:
@@ -16,13 +23,6 @@ except ImportError:
     TACTILE_RUNTIME_AVAILABLE = False
 else:
     TACTILE_RUNTIME_AVAILABLE = True
-
-
-EXPECTED_CALIBRATION = {
-    "angle_close": 0.0,
-    "angle_open": 4.452964065003432,
-    "stroke_mm": 51.0,
-}
 
 
 class _FakeUsbClass:
@@ -39,32 +39,36 @@ class _FakeUsbClass:
 
 
 def main():
-    assert __version__ == "0.2.0"
+    expected_version = os.environ.get("DM_GRIPPER_EXPECTED_VERSION")
+    if expected_version is not None:
+        assert __version__ == expected_version
     compiled_modules = [
-        "dm_gripper.gripper",
-        "dm_motor.gripper",
-        "dm_motor.lugre",
-        "dm_motor.sdk",
+        "dm_gripper.api.client",
+        "dm_gripper.adapters.dm_motor.controller",
+        "dm_gripper.adapters.dm_motor.friction",
+        "dm_gripper.adapters.dm_motor.sdk",
+        "dm_gripper.runtime.composition",
     ]
     if TACTILE_RUNTIME_AVAILABLE:
         compiled_modules.extend(
             [
-                "dm_tactile.controller",
-                "dm_tactile.direct_force",
-                "dm_tactile.control_models",
-                "dm_tactile.grasp_service",
-                "dm_tactile.perception",
-                "dm_tactile.synchronization",
+                "dm_gripper.domain.control.continuous",
+                "dm_gripper.domain.control.direct_force",
+                "dm_gripper.domain.control_models",
+                "dm_gripper.application.grasp_service",
+                "dm_gripper.application.live_stream",
+                "dm_gripper.domain.control.perception",
+                "dm_gripper.presentation.stream_payload",
+                "dm_gripper.application.synchronization",
             ]
         )
     for module_name in compiled_modules:
         module_path = Path(import_module(module_name).__file__)
         assert module_path.suffix == ".so", (module_name, module_path)
+    assert motor_sdk is canonical_motor_sdk
 
-    calibration = json.loads(
-        resources.files("dm_gripper").joinpath("calibration.json").read_text()
-    )
-    assert calibration == EXPECTED_CALIBRATION
+    package_dir = Path(import_module("dm_gripper").__file__).parent
+    assert not (package_dir / "calibration.json").exists()
 
     required_api = {
         "set_position",
@@ -78,6 +82,10 @@ def main():
         "grasp_tactile",
         "grasp_force",
         "set_grasp_force",
+        "configure_admittance",
+        "get_admittance_config",
+        "configure_slip_control",
+        "get_slip_control_config",
         "get_tactile_state",
         "get_force_state",
         "release_tactile",
@@ -86,6 +94,10 @@ def main():
         "disconnect_tactile",
     }
     assert required_api.issubset(set(dir(Gripper)))
+    assert AdmittanceConfig.from_profile(AdmittanceProfile.DEFAULT).force_gain > 0
+    assert AdmittanceConfig.from_profile(AdmittanceProfile.DELICATE).max_close_speed > 0
+    assert AdmittanceConfig.from_profile(AdmittanceProfile.TWEEZER).contact_damping > 0
+    assert SlipControlConfig().target_multiplier >= 1.0
 
     # Verify that adapter auto-discovery is delegated to the vendor
     # constructor. This guards against treating usb_class.dm_device (an

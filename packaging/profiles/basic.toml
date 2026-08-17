@@ -1,0 +1,26 @@
+id = "basic"
+delivery_suffix = "-basic"
+readme = "packaging/README.basic.delivery.md"
+docs = "packaging/basic_docs"
+include_tactile_config = false
+requirements = []
+
+[[examples]]
+name = "01_position_control.py"
+source = "packaging/examples/01_position_control.py"
+
+[[examples]]
+name = "02_force_limited_grip.py"
+source = "packaging/examples/02_force_limited_grip.py"
+
+[[examples]]
+name = "03_monitor_state.py"
+source = "packaging/examples/03_monitor_state.py"
+
+[[examples]]
+name = "04_torque_control.py"
+source = "packaging/examples/04_torque_control.py"
+
+[[examples]]
+name = "05_keyboard_position_control.py"
+source = "examples/05_keyboard_position_control.py"

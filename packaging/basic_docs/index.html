@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DM Gripper SDK 0.1.4 离线 API 文档">
+  <title>DM Gripper SDK APIs: Main Page</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body data-page="main">
+  <div id="site-header"></div>
+  <div class="page-title"><h1>DM Gripper SDK</h1></div>
+
+  <main class="contents" id="doc-content">
+    <p class="brief">DM Gripper SDK 是面向 DM4310 机器人末端夹爪的 Python 控制库，提供位置、限力位置、恒力矩、状态读取与生命周期管理接口。</p>
+
+    <h2>References</h2>
+    <p><a href="classdm__gripper_1_1Gripper.html">Gripper Class Reference</a> 是主要 API 参考，包含全部公开方法、参数、返回值与调用约束。随包 <a href="examples.html">Examples</a> 提供五个可直接运行的 Python 示例。</p>
+
+    <h2>Environment Compatibility</h2>
+    <table class="compat-table">
+      <thead><tr><th>OS</th><th>Platform</th><th>Python interpreter</th><th>USB adapter</th></tr></thead>
+      <tbody><tr><td>Ubuntu 22.04 LTS</td><td>x86_64 / amd64</td><td>CPython 3.10</td><td>DM-USB2FDCAN, USB 34b7:6877</td></tr></tbody>
+    </table>
+
+    <h2>Important Notice</h2>
+    <div class="notice warning"><strong>首次运行</strong>夹爪工作区必须无人、无易碎物体；确认 CAN_H、CAN_L、GND、终端电阻与电机供电正确，并退出会占用适配器的 DMTool 或其他控制进程。</div>
+    <div class="notice"><strong>0.1.4 开限位保护</strong>机械全开标定为 <code>4.430457007705806 rad</code>；正常控制在其内侧保留 <code>0.02 rad</code> 软件边界，重复全开命令不会重启轨迹。</div>
+
+    <h2>Quick Start - Python</h2>
+    <h3>Install the Python package</h3>
+    <p>推荐使用随交付目录提供的 deb。它安装到系统 Python，不需要创建虚拟环境。</p>
+    <div class="codebox">
+      <div class="codebox-head"><span>Terminal</span><button class="copy-code" type="button">Copy</button></div>
+      <pre><code>sha256sum -c SHA256SUMS
+sudo apt install ./packages/dm-gripper-sdk_0.1.4_amd64.deb
+python3 -c "import dm_gripper; print(dm_gripper.__version__)"</code></pre>
+    </div>
+    <div class="notice"><strong>Expected</strong>版本命令应输出 <code>0.1.4</code>。</div>
+
+    <h3>Use the installed Python package</h3>
+    <p>实例化 <a href="classdm__gripper_1_1Gripper.html">Gripper</a> 时会寻找 USB <code>34b7:6877</code>，读取适配器序列号，打开 CAN-FD，并加载随包标定。</p>
+    <div class="codebox">
+      <div class="codebox-head"><span>Python</span><button class="copy-code" type="button">Copy</button></div>
+      <pre><code>from dm_gripper import Gripper
+
+with Gripper() as gripper:
+    gripper.set_position(100, speed=1.0)
+    if not gripper.wait_until_reached(timeout=5.0):
+        raise TimeoutError("夹爪未按时到位")
+    print(gripper.get_state())</code></pre>
+    </div>
+
+    <h3>Run example Python scripts</h3>
+    <p>进入交付目录后运行：</p>
+    <div class="codebox">
+      <div class="codebox-head"><span>Terminal</span><button class="copy-code" type="button">Copy</button></div>
+      <pre><code>python3 examples/01_position_control.py
+python3 examples/02_force_limited_grip.py
+python3 examples/03_monitor_state.py
+python3 examples/04_torque_control.py
+python3 examples/05_keyboard_position_control.py</code></pre>
+    </div>
+
+    <h2>API Documentation</h2>
+    <table class="directory-table">
+      <tbody>
+        <tr><td class="directory-icon"><span class="kind-badge">N</span></td><td class="directory-name"><a href="namespaces.html">Module List</a></td><td>公开模块及内部通信模块说明</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">C</span></td><td class="directory-name"><a href="annotated.html">Class List</a></td><td>类索引与简要描述</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">F</span></td><td class="directory-name"><a href="functions.html">Class Members</a></td><td>公开方法的字母索引</td></tr>
+        <tr><td class="directory-icon"><span class="kind-badge">E</span></td><td class="directory-name"><a href="examples.html">Examples</a></td><td>完整调用示例</td></tr>
+      </tbody>
+    </table>
+  </main>
+
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

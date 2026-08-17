@@ -1,0 +1,66 @@
+id = "tactile-gpu"
+delivery_suffix = ""
+readme = "packaging/README.delivery.md"
+changelog = "packaging/CHANGELOG.delivery.md"
+docs = "docs/api"
+include_tactile_config = true
+requirements = [
+    "requirements/tactile-runtime.lock",
+    "requirements/tactile-system.lock",
+]
+
+[[scripts]]
+name = "install.sh"
+source = "packaging/install.delivery.sh"
+
+[[scripts]]
+name = "run.sh"
+source = "packaging/run.delivery.sh"
+
+[[scripts]]
+name = "runtime/activate.sh"
+source = "packaging/activate.delivery.sh"
+
+[[scripts]]
+name = "runtime/deactivate.sh"
+source = "packaging/deactivate.delivery.sh"
+
+[[examples]]
+name = "01_position_control.py"
+source = "packaging/examples/01_position_control.py"
+
+[[examples]]
+name = "02_force_limited_grip.py"
+source = "packaging/examples/02_force_limited_grip.py"
+
+[[examples]]
+name = "03_monitor_state.py"
+source = "packaging/examples/03_monitor_state.py"
+
+[[examples]]
+name = "04_torque_control.py"
+source = "packaging/examples/04_torque_control.py"
+
+[[examples]]
+name = "05_keyboard_position_control.py"
+source = "examples/05_keyboard_position_control.py"
+
+[[examples]]
+name = "06_tactile_force_calibration.py"
+source = "examples/09_tactile_force_calibration.py"
+
+[[examples]]
+name = "07_direct_tactile_force_grasp.py"
+source = "examples/10_direct_tactile_force_grasp.py"
+
+[[examples]]
+name = "08_dynamic_force_target.py"
+source = "examples/12_dynamic_force_target.py"
+
+[[examples]]
+name = "09_tactile_tweezer_control.py"
+source = "examples/11_tactile_tweezer_control.py"
+
+[[examples]]
+name = "10_admittance_configuration.py"
+source = "examples/13_admittance_configuration.py"

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DM Gripper SDK APIs: Module List</title>
+  <link rel="stylesheet" href="assets/styles.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body data-page="modules">
+  <div id="site-header"></div>
+  <div class="page-title"><h1>Module List</h1><div class="page-jumps"><a href="#module-members">Module Members</a></div></div>
+
+  <main class="contents" id="doc-content">
+    <p>以下是 SDK 中的 Python 模块及其简要说明。</p>
+    <div class="tree-control">[detail level <a href="#dm-gripper">1</a> <a href="#dm-motor">2</a>]</div>
+    <table class="tree-table">
+      <tbody>
+        <tr id="dm-gripper"><td class="tree-name"><span class="tree-arrow">▼</span><span class="kind-badge">N</span><a href="#dm-gripper-details">dm_gripper</a></td><td>面向使用方的公开夹爪 SDK</td></tr>
+        <tr><td class="tree-name tree-indent-1"><span class="tree-arrow"></span><span class="kind-badge">C</span><a href="classdm__gripper_1_1Gripper.html">Gripper</a></td><td>位置、限力、力矩和状态控制接口</td></tr>
+        <tr id="dm-motor"><td class="tree-name"><span class="tree-arrow">▼</span><span class="kind-badge">N</span><a href="#dm-motor-details">dm_motor</a></td><td>旧电机导入路径的兼容层</td></tr>
+        <tr><td class="tree-name tree-indent-1"><span class="tree-arrow"></span><span class="kind-badge">N</span>sdk</td><td>设备发现、CAN-FD 连接和电机帧编解码</td></tr>
+        <tr><td class="tree-name tree-indent-1"><span class="tree-arrow"></span><span class="kind-badge">N</span>gripper</td><td>夹爪控制器、轨迹与混合模式</td></tr>
+        <tr><td class="tree-name tree-indent-1"><span class="tree-arrow"></span><span class="kind-badge">N</span>lugre</td><td>LuGre 摩擦补偿模型</td></tr>
+      </tbody>
+    </table>
+
+    <h2 class="section-header" id="dm-gripper-details">dm_gripper Module Reference</h2>
+    <p>这是交付给使用方的公开模块。稳定入口为：</p>
+    <div class="codebox">
+      <div class="codebox-head"><span>Python</span><button class="copy-code" type="button">Copy</button></div>
+      <pre><code>from dm_gripper import Gripper, __version__</code></pre>
+    </div>
+    <table class="member-table">
+      <tbody>
+        <tr><td class="member-type">class</td><td class="member-name"><a href="classdm__gripper_1_1Gripper.html">Gripper</a><span class="member-desc">高层同步夹爪控制类。</span></td></tr>
+        <tr><td class="member-type">str</td><td class="member-name"><a href="#version">__version__</a><span class="member-desc">当前 SDK 版本，值为 <code>0.1.4</code>。</span></td></tr>
+      </tbody>
+    </table>
+
+    <h2 class="section-header" id="dm-motor-details">dm_motor Module Reference</h2>
+    <p><code>dm_motor</code> 只把历史导入转发到 <code>dm_gripper.adapters.dm_motor</code> 的同一实现对象。新代码不应依赖它的私有类、控制参数或供应商扩展路径；稳定接口为 <a href="classdm__gripper_1_1Gripper.html">dm_gripper.Gripper</a>。</p>
+
+    <h2 class="section-header" id="module-members">Module Members</h2>
+    <ul>
+      <li><a href="classdm__gripper_1_1Gripper.html">dm_gripper.Gripper</a></li>
+      <li id="version"><code>dm_gripper.__version__ = "0.1.4"</code></li>
+    </ul>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

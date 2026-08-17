@@ -9,9 +9,11 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from project_metadata import version
+
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.2.0"
+VERSION = version()
 WHEEL = ROOT / "dist" / "sdk" / (
     f"dm_gripper_sdk-{VERSION}-cp310-cp310-linux_x86_64.whl"
 )
@@ -41,15 +43,11 @@ def main():
         doc_dir = stage / "usr/share/doc/dm-gripper-sdk"
         example_dir = doc_dir / "examples"
         example_dir.mkdir(parents=True)
-        shutil.copy2(ROOT / "docs/sdk_distribution.md", doc_dir / "README.md")
-        shutil.copy2(ROOT / "sdk_build/example_usage.py", example_dir / "basic.py")
+        shutil.copy2(ROOT / "packaging/README.delivery.md", doc_dir / "README.md")
+        shutil.copy2(ROOT / "packaging/example_usage.py", example_dir / "basic.py")
         shutil.copy2(
             ROOT / "examples/05_keyboard_position_control.py",
             example_dir / "keyboard_position_control.py",
-        )
-        shutil.copy2(
-            ROOT / "examples/08_tactile_force_position_grasp.py",
-            example_dir / "tactile_force_position_grasp.py",
         )
         shutil.copy2(
             ROOT / "examples/09_tactile_force_calibration.py",
@@ -60,12 +58,16 @@ def main():
             example_dir / "direct_tactile_force_grasp.py",
         )
         shutil.copy2(
-            ROOT / "docs/tactile_force_position_api.md",
-            doc_dir / "TACTILE_API.md",
+            ROOT / "examples/11_tactile_tweezer_control.py",
+            example_dir / "tactile_tweezer_control.py",
         )
         shutil.copy2(
-            ROOT / "docs/direct_tactile_force_api.md",
-            doc_dir / "DIRECT_FORCE_API.md",
+            ROOT / "examples/12_dynamic_force_target.py",
+            example_dir / "dynamic_force_target.py",
+        )
+        shutil.copy2(
+            ROOT / "examples/13_admittance_configuration.py",
+            example_dir / "admittance_configuration.py",
         )
 
         control_dir = stage / "DEBIAN"
