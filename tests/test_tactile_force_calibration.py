@@ -1,18 +1,12 @@
-import importlib.util
-import json
-import tempfile
 import unittest
-from pathlib import Path
-from unittest import mock
 
 import numpy as np
 
-
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples/09_tactile_force_calibration.py"
-SPEC = importlib.util.spec_from_file_location("tactile_force_calibration", EXAMPLE)
-MODULE = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader is not None
-SPEC.loader.exec_module(MODULE)
+from dm_gripper.application.tactile_calibration import (
+    build_tactile_control_config,
+    calibrate_sensor_response,
+    factory_sensor_calibration,
+)
 
 
 class TactileForceCalibrationTests(unittest.TestCase):
@@ -22,7 +16,7 @@ class TactileForceCalibrationTests(unittest.TestCase):
         )
         depth = np.asarray([[0.0, -0.01, 0.01], [0.0, -0.02, 0.02]])
 
-        result = MODULE._factory_calibration("LEFT", unloaded, depth)
+        result = factory_sensor_calibration("LEFT", unloaded, depth)
 
         self.assertEqual(result["normal_axis"], 2)
         self.assertEqual(result["force_scale_n_per_raw"], [1.0, 1.0, 1.0])
@@ -39,7 +33,7 @@ class TactileForceCalibrationTests(unittest.TestCase):
         unloaded_depth = np.zeros((2, 3))
         loaded_depth = np.ones((2, 3))
 
-        result = MODULE._calibration(
+        result = calibrate_sensor_response(
             "LEFT",
             unloaded,
             loaded,
@@ -62,7 +56,7 @@ class TactileForceCalibrationTests(unittest.TestCase):
         loaded = unloaded + np.asarray([0.0, 0.0, 2.0])
         depth = np.zeros((2, 3))
 
-        result = MODULE._calibration(
+        result = calibrate_sensor_response(
             "LEFT", unloaded, loaded, depth, depth, 4.0
         )
 
@@ -75,64 +69,23 @@ class TactileForceCalibrationTests(unittest.TestCase):
         loaded = np.zeros((30, 3))
         depth = np.zeros((2, 3))
 
-        with self.assertRaisesRegex(RuntimeError, "press response is too small"):
-            MODULE._calibration(
+        with self.assertRaisesRegex(RuntimeError, "按压响应不足"):
+            calibrate_sensor_response(
                 "LEFT", unloaded, loaded, depth, depth, None
             )
 
-    def test_known_force_rejects_values_that_are_probably_grams(self):
-        args = mock.Mock(
-            known_force=4000.0,
-            max_force=4.0,
-            response_test=False,
-        )
-        with mock.patch.object(MODULE, "parse_args", return_value=args):
-            with self.assertRaisesRegex(SystemExit, "measured in newtons, not grams"):
-                MODULE.main()
+    def test_complete_config_contains_calibration_and_control_sections(self):
+        force = np.zeros((30, 3))
+        depth = np.zeros((30, 3))
+        left = factory_sensor_calibration("LEFT", force, depth)
+        right = factory_sensor_calibration("RIGHT", force, depth)
 
-    def test_default_main_writes_config_without_a_loaded_stage(self):
-        baseline_force = np.zeros((30, 3))
-        baseline_depth = np.zeros((30, 3))
-        with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary) / "tactile_control.json"
-            args = mock.Mock(
-                left="LEFT",
-                right="RIGHT",
-                response_test=False,
-                known_force=None,
-                output=output,
-                samples=30,
-                max_force=4.0,
-                overwrite=False,
-            )
-            left = mock.Mock()
-            right = mock.Mock()
-            reader = mock.Mock()
-            with mock.patch.object(MODULE, "parse_args", return_value=args):
-                with mock.patch.object(MODULE, "XenseSensor", side_effect=[left, right]):
-                    with mock.patch.object(
-                        MODULE, "SynchronizedTactileReader", return_value=reader
-                    ):
-                        with mock.patch.object(MODULE, "_confirm"):
-                            with mock.patch.object(MODULE, "_warm_up"):
-                                with mock.patch.object(
-                                    MODULE,
-                                    "_capture",
-                                    return_value=(
-                                        baseline_force,
-                                        baseline_force,
-                                        baseline_depth,
-                                        baseline_depth,
-                                    ),
-                                ) as capture:
-                                    MODULE.main()
+        config = build_tactile_control_config(left, right)
 
-            capture.assert_called_once_with(reader, 30)
-            left.calibrate_no_contact.assert_called_once_with()
-            right.calibrate_no_contact.assert_called_once_with()
-            data = json.loads(output.read_text(encoding="utf-8"))
-            self.assertTrue(data["left"]["validated"])
-            self.assertTrue(data["right"]["normal_force_absolute"])
+        self.assertEqual(config["left"]["serial_number"], "LEFT")
+        self.assertEqual(config["right"]["serial_number"], "RIGHT")
+        self.assertIn("runtime", config)
+        self.assertIn("direct_force", config)
 
 if __name__ == "__main__":
     unittest.main()

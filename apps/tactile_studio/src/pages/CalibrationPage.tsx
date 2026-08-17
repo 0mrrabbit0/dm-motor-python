@@ -1,7 +1,7 @@
 import {
   ArrowClockwise,
-  CaretDown,
   Check,
+  FolderOpen,
   Gauge,
   HandPalm,
   Path,
@@ -11,9 +11,10 @@ import {
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { sendCommand } from "../bridge";
-import { Button, Field } from "../components/ui";
+import { Button, Field, SelectField } from "../components/ui";
 import { useStudioStore } from "../store";
 import type { MechanismType } from "../types";
+import { TactileCalibrationPanel } from "./TactileCalibrationPanel";
 
 const calibrationSteps = [
   { phase: "finding_limits", title: "寻找两侧机械限位", detail: "低扭矩依次触碰 A / B 端点并检测堵转。" },
@@ -25,7 +26,32 @@ const calibrationSteps = [
 const phaseOrder = ["idle", ...calibrationSteps.map((item) => item.phase), "complete"];
 
 export function CalibrationPage() {
-  const { motor, motorConnected, calibrationPhase, speedTestPhase, speedResult } = useStudioStore();
+  const [area, setArea] = useState<"mechanical" | "tactile">(() => (
+    new URLSearchParams(window.location.search).get("calibration") === "tactile"
+      ? "tactile"
+      : "mechanical"
+  ));
+  return (
+    <motion.section className="workspace calibration-page" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+      <div className="calibration-area-switch" role="tablist" aria-label="标定类型">
+        <button role="tab" aria-selected={area === "mechanical"} className={area === "mechanical" ? "is-active" : ""} onClick={() => setArea("mechanical")}>机械标定</button>
+        <button role="tab" aria-selected={area === "tactile"} className={area === "tactile" ? "is-active" : ""} onClick={() => setArea("tactile")}>双触觉标定</button>
+      </div>
+      {area === "mechanical" ? <MechanicalCalibrationPanel /> : <TactileCalibrationPanel />}
+    </motion.section>
+  );
+}
+
+function MechanicalCalibrationPanel() {
+  const {
+    calibrationDirectory,
+    calibrationPhase,
+    calibrationRecord,
+    motor,
+    motorConnected,
+    speedResult,
+    speedTestPhase,
+  } = useStudioStore();
   const [stroke, setStroke] = useState(motor.stroke_mm ?? 70);
   const [mechanism, setMechanism] = useState<MechanismType | "">("");
   const [armed, setArmed] = useState(false);
@@ -33,6 +59,7 @@ export function CalibrationPage() {
   const running = currentIndex > 0 && calibrationPhase !== "complete";
   const mechanismLocked = Boolean(motor.calibrated && motor.mechanism);
   const displayedMechanism = motor.calibrated ? motor.mechanism : mechanism;
+  const recordFile = calibrationRecord?.path.split(/[\\/]/).at(-1) || null;
 
   useEffect(() => {
     if (motor.stroke_mm != null) setStroke(motor.stroke_mm);
@@ -43,7 +70,7 @@ export function CalibrationPage() {
   }, [motor.calibrated, motor.mechanism]);
 
   return (
-    <motion.section className="workspace calibration-page" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+    <>
       <div className="workspace-heading">
         <div className="workspace-actions"><Button intent="danger" icon={<HandPalm weight="fill" />} disabled={!running} onClick={() => void sendCommand("stop")}>中止当前动作</Button></div>
       </div>
@@ -71,6 +98,17 @@ export function CalibrationPage() {
             <div><span>打开角</span><strong>{motor.angle_open?.toFixed(4) ?? "--"}</strong><small>rad</small></div>
             <div><span>物理行程</span><strong>{motor.stroke_mm?.toFixed(1) ?? "--"}</strong><small>mm</small></div>
           </div>
+          <div className="calibration-record">
+            <span className="calibration-record__icon"><FolderOpen size={18} weight="duotone" /></span>
+            <div>
+              <span>当前机械标定</span>
+              <strong>{recordFile || "尚未生成归档标定"}</strong>
+              <small>{calibrationDirectory || "等待 Studio 后端提供保存目录"}</small>
+            </div>
+            <span className={`connection-badge ${calibrationRecord && !calibrationRecord.legacy ? "is-online" : ""}`}>
+              {calibrationRecord?.legacy ? "待归档" : calibrationRecord ? "当前" : "无记录"}
+            </span>
+          </div>
         </div>
 
         <aside className="calibration-launch panel">
@@ -80,25 +118,18 @@ export function CalibrationPage() {
             <li><Check /> 电机供电与 CAN-FD 连接稳定</li>
             <li><Check /> 可以立即切断物理电源</li>
           </ul>
-          <label className="field">
-            <span className="field__label">机械传动构型</span>
-            <span className="field__control field__control--select">
-              <select
-                aria-label="机械传动构型"
-                value={mechanism}
-                disabled={running || mechanismLocked}
-                onChange={(event) => setMechanism(event.target.value as MechanismType)}
-              >
-                <option value="" disabled>请选择当前夹爪构型</option>
-                <option value="rack_and_pinion">齿轮齿条平行夹爪</option>
-                <option value="lead_screw">丝杠平行夹爪</option>
-              </select>
-              <CaretDown className="field__select-icon" size={14} weight="bold" aria-hidden="true" />
-            </span>
-            <small className="field__help">
-              {mechanismLocked ? "构型已写入当前标定文件；重新标定沿用该构型。" : "首次标定必须选择，选择结果会写入标定文件。"}
-            </small>
-          </label>
+          <SelectField
+            label="机械传动构型"
+            value={mechanism}
+            placeholder="请选择当前夹爪构型"
+            disabled={running || mechanismLocked}
+            options={[
+              { value: "rack_and_pinion", label: "齿轮齿条平行夹爪" },
+              { value: "lead_screw", label: "丝杠平行夹爪" },
+            ]}
+            help={mechanismLocked ? "构型已写入当前标定文件；重新标定沿用该构型。" : "首次标定必须选择，选择结果会写入标定文件。"}
+            onValueChange={(value) => setMechanism(value as MechanismType)}
+          />
           <Field label="完全打开时的夹口宽度" type="number" min="1" step="0.1" value={stroke} suffix="mm" onChange={(event) => setStroke(Number(event.target.value))} />
           <label className="arm-check"><input type="checkbox" checked={armed} onChange={(event) => setArmed(event.target.checked)} /><span><strong>工作区已经清空</strong><small>确认后才允许启动机械动作</small></span></label>
           <Button intent="primary" icon={<ArrowClockwise />} disabled={!motorConnected || !armed || !mechanism || running} onClick={() => void sendCommand("calibrate", { mechanism, stroke_mm: stroke })}>{running ? "正在标定" : "开始完整标定"}</Button>
@@ -117,6 +148,6 @@ export function CalibrationPage() {
           </div>
         </div>
       </div>
-    </motion.section>
+    </>
   );
 }

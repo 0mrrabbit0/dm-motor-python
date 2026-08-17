@@ -1,18 +1,22 @@
 import {
   ArrowLineDown,
   ArrowLineUp,
+  ArrowsClockwise,
+  CheckCircle,
   Gauge,
+  GearSix,
   HandGrabbing,
   Lightning,
   SlidersHorizontal,
   Stop,
+  WarningCircle,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { sendCommand } from "../bridge";
 import { GripperVisual } from "../components/GripperVisual";
 import { SignalChart } from "../components/SignalChart";
-import { Button, Field, Range, Segmented } from "../components/ui";
+import { Button, Field, Modal, Range, Segmented } from "../components/ui";
 import { useStudioStore } from "../store";
 
 const unitOptions = [
@@ -46,7 +50,16 @@ const stateLabels: Record<string, string> = {
 };
 
 export function ControlPage() {
-  const { motor, motorConnected, motorHistory, motorRuntimeError } = useStudioStore();
+  const {
+    backendOnline,
+    motor,
+    motorCommissioning,
+    motorConnected,
+    motorHistory,
+    motorRuntimeConfig,
+    motorRuntimeError,
+  } = useStudioStore();
+  const [commissionOpen, setCommissionOpen] = useState(false);
   const [unit, setUnit] = useState("pct");
   const [target, setTarget] = useState(50);
   const [duration, setDuration] = useState(1);
@@ -73,6 +86,42 @@ export function ControlPage() {
 
   const move = () => void sendCommand(`move_${unit}`, { value: target, duration });
   const applyParameters = () => void sendCommand("apply_parameters", parameters);
+  const formatCanId = (value: number) => `0x${value.toString(16).toUpperCase().padStart(3, "0")}`;
+  const openCommissioning = () => {
+    if (!motorCommissioning.running) {
+      useStudioStore.setState({
+        motorCommissioning: {
+          phase: "idle",
+          message: "等待开始",
+          running: false,
+          result: null,
+        },
+      });
+    }
+    setCommissionOpen(true);
+  };
+  const startCommissioning = () => {
+    useStudioStore.setState({
+      motorCommissioning: {
+        phase: "queued",
+        message: "初始化请求已提交，等待硬件引擎执行",
+        running: true,
+        result: null,
+      },
+    });
+    void sendCommand("commission_motor").catch((error) => {
+      useStudioStore.setState({
+        motorCommissioning: {
+          phase: "failed",
+          message: String(error),
+          running: false,
+          result: null,
+        },
+      });
+    });
+  };
+  const commissionComplete = motorCommissioning.phase === "complete";
+  const commissionFailed = motorCommissioning.phase === "failed";
 
   return (
     <motion.section className="workspace control-page" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -82,8 +131,101 @@ export function ControlPage() {
             {motorRuntimeError ? "电机环境不兼容" : motorConnected ? "断开夹爪" : "连接并使能"}
           </Button>
           <Button intent="danger" icon={<Stop weight="fill" />} onClick={() => void sendCommand("emergency")}>立即停机</Button>
+          <Button
+            intent="quiet"
+            icon={<GearSix weight="fill" />}
+            disabled={!backendOnline || Boolean(motorRuntimeError) || motorCommissioning.running}
+            onClick={openCommissioning}
+          >
+            初始化新电机
+          </Button>
         </div>
       </div>
+
+      <Modal
+        open={commissionOpen}
+        onOpenChange={setCommissionOpen}
+        title="初始化新电机"
+        description="写入 Studio 当前项目所需的标准通信参数，并保存到电机 Flash。"
+        dismissible={!motorCommissioning.running}
+        footer={
+          <>
+            <Button
+              intent="ghost"
+              disabled={motorCommissioning.running}
+              onClick={() => setCommissionOpen(false)}
+            >
+              {commissionComplete ? "完成" : "取消"}
+            </Button>
+            {!commissionComplete && (
+              <Button
+                intent="primary"
+                icon={
+                  <ArrowsClockwise
+                    className={motorCommissioning.running ? "is-spinning" : ""}
+                  />
+                }
+                disabled={motorConnected || motorCommissioning.running || !backendOnline}
+                onClick={startCommissioning}
+              >
+                {motorCommissioning.running
+                  ? "正在初始化"
+                  : commissionFailed
+                    ? "重新尝试"
+                    : "确认并开始"}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div className="commissioning-summary">
+          <div className="commissioning-targets">
+            <div><span>电机 CAN ID</span><strong>{formatCanId(motorRuntimeConfig.canId)}</strong></div>
+            <div><span>反馈 MST ID</span><strong>{formatCanId(motorRuntimeConfig.masterId)}</strong></div>
+            <div><span>控制模式</span><strong>MIT · 1</strong></div>
+            <div><span>CAN-FD</span><strong>1 Mbit/s · 5 Mbit/s</strong></div>
+          </div>
+          <div className="commissioning-scope">
+            <GearSix size={20} weight="duotone" />
+            <div>
+              <strong>只配置通信，不执行机械动作</strong>
+              <span>不会设置零位、不会移动夹爪，也不会覆盖夹爪标定文件。</span>
+            </div>
+          </div>
+          {motorConnected && (
+            <div className="commissioning-notice is-warning">
+              <WarningCircle size={18} weight="fill" />
+              <span>当前夹爪仍处于连接状态。请先关闭此窗口并点击“断开夹爪”。</span>
+            </div>
+          )}
+          {motorCommissioning.phase !== "idle" && (
+            <div className={`commissioning-progress ${commissionFailed ? "is-failed" : commissionComplete ? "is-complete" : ""}`}>
+              <span className="commissioning-progress__icon">
+                {commissionComplete ? (
+                  <CheckCircle size={20} weight="fill" />
+                ) : commissionFailed ? (
+                  <WarningCircle size={20} weight="fill" />
+                ) : (
+                  <ArrowsClockwise size={20} className="is-spinning" />
+                )}
+              </span>
+              <div>
+                <strong>
+                  {commissionComplete
+                    ? "初始化完成"
+                    : commissionFailed
+                      ? "初始化未完成"
+                      : "正在配置电机"}
+                </strong>
+                <span>{motorCommissioning.message}</span>
+              </div>
+            </div>
+          )}
+          <p className="commissioning-footnote">
+            请只连接一个待配置电机并保持上电。初始化成功后，再连接夹爪并进入“机械标定”建立行程映射。
+          </p>
+        </div>
+      </Modal>
 
       <div className="control-layout">
         <div className="gripper-stage panel">

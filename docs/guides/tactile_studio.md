@@ -54,7 +54,35 @@ PYTHONPATH=src python apps/tactile_studio/launch.py \
 目录直接执行 `npm run tauri dev`，应先设置 `DM_TACTILE_STUDIO_PYTHON`，否则 Tauri
 只能使用当前 `PATH` 中的 `python3`。
 
-已有标定时，Studio 会从 `gripper_calibration.json` 读取并锁定齿轮齿条或丝杠机构。
+已有标定时，Studio 会从
+`${XDG_CONFIG_HOME:-~/.config}/dm-gripper/calibrations/mechanical/active.json`
+解析当前记录并锁定齿轮齿条或丝杠机构。每次成功机械标定都会生成新的唯一 JSON，旧记录
+不会被覆盖。显式 `--calibration` 或源码根目录旧文件只作为迁移前的初始输入。
+
+### 双触觉标定
+
+在“标定中心 → 双触觉标定”中完成：
+
+1. 使用“主动连接”按左右顺序连接两块 Xense，并启用推理输出。
+2. 确认左右安装顺序和双侧无接触，启动无接触校零与基线采集。
+3. 按页面提示依次稳定按压左侧、右侧，并分别点击采集。
+4. 完全释放双侧，点击“验证并保存”。
+
+每次成功结果都是可直接传给 `connect_tactile(..., config_path=...)` 的完整配置，包含
+`left`、`right`、`runtime` 和 `direct_force`。新标定只更新传感器标定结果，控制参数沿用
+当前配置，不会在重新校零时恢复默认值。
+
+默认归档目录：
+
+```text
+${XDG_CONFIG_HOME:-~/.config}/dm-gripper/calibrations/tactile/
+```
+
+目录中的历史 JSON 不会被覆盖，`active.json` 指向当前使用版本。无外部标准力时继续使用
+Xense `ForceResultant` 的出厂牛顿尺度，轻压步骤只识别法向轴、方向和安装响应。
+
+完整标定范围和后续 Studio 集成顺序见
+[`studio_calibration_plan.md`](../operations/studio_calibration_plan.md)。
 首次标定时无需增加启动参数：在“机械标定”页面的“机械传动构型”下拉框选择
 “齿轮齿条平行夹爪”或“丝杠平行夹爪”，确认工作区清空后再开始标定。选择结果会和
 开闭角、物理行程一起写入标定文件。
@@ -67,9 +95,8 @@ PYTHONPATH=src python apps/tactile_studio/launch.py \
   合力、帧率、数据年龄、推理后端和最近 12 秒力曲线。双侧传感器不再拆成八张同权卡片。
 - **夹爪控制**：提供百分比、毫米和弧度定位，完全开合，恒扭矩，转矩限幅位置闭合，
   保持/禁用/立即停机，以及实时开度、速度、扭矩、温度曲线和控制参数编辑。
-- **机械标定**：先选择机械传动构型，再按真实机械动作推进限位搜索、方向确认、闭合端置零和映射保存；方向
-  对话框只会在夹爪已经到达 Limit B 后出现。这里同时提供空载最大打开速度测试与
-  结果可视化，不再维护另一套终端标定工具。
+- **标定中心**：机械页完成构型选择、限位搜索、方向确认、闭合端置零和映射保存，并提供
+  空载最大打开速度测试；双触觉页完成左右绑定、无接触基线、双侧法向响应和释放回零验证。
 - **系统诊断**：集中显示 Python 引擎、Xense 通道、DM4310 控制循环、行程映射、
   推理输出契约、数据延迟和带时间戳的操作/异常事件。
 

@@ -46,7 +46,7 @@ const workspaces: Array<{
 }> = [
   { id: "monitor", label: "触觉场", caption: "双侧实时感知", icon: Pulse },
   { id: "control", label: "夹爪控制", caption: "位置与力控制", icon: HandGrabbing },
-  { id: "calibration", label: "机械标定", caption: "行程与速度", icon: Wrench },
+  { id: "calibration", label: "标定中心", caption: "机械与双触觉", icon: Wrench },
   { id: "diagnostics", label: "系统诊断", caption: "链路与事件", icon: Bug },
 ];
 

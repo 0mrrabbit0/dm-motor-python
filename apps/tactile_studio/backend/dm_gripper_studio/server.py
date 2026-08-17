@@ -63,8 +63,60 @@ class StudioBackendConfig:
     adapter_serial: str | None
     can_id: int
     master_id: int
-    calibration_path: Path
+    calibration_path: Path | None
+    calibration_directory: Path | None = None
+    tactile_config_path: Path | None = None
+    tactile_calibration_directory: Path | None = None
     friction_path: Path | None = None
+
+
+@dataclass
+class _TactileCalibrationSession:
+    left_serial: str
+    right_serial: str
+    baseline_left_force: np.ndarray
+    baseline_right_force: np.ndarray
+    baseline_left_depth: np.ndarray
+    baseline_right_depth: np.ndarray
+    runtime: Any
+    direct_force: Any
+    loaded_left_force: np.ndarray | None = None
+    loaded_left_depth: np.ndarray | None = None
+    loaded_right_force: np.ndarray | None = None
+    loaded_right_depth: np.ndarray | None = None
+    next_stage: str = "left"
+
+
+def _describe_tactile_config_record(
+    path: Path | None,
+    directory: Path | None,
+) -> dict[str, Any] | None:
+    if path is None:
+        return None
+    from dm_gripper.runtime.maintenance import (
+        TactileCalibrationArchive,
+        TactileSystemConfig,
+        default_tactile_calibration_directory,
+    )
+
+    archive = TactileCalibrationArchive(
+        directory or default_tactile_calibration_directory()
+    )
+    archived = archive.describe_active()
+    if archived is not None and Path(archived.path) == path:
+        return archived.to_dict()
+    try:
+        config = TactileSystemConfig.load(path)
+        return {
+            "calibration_id": None,
+            "created_at": None,
+            "path": str(path),
+            "left_serial": config.left.serial_number,
+            "right_serial": config.right.serial_number,
+            "legacy": True,
+        }
+    except Exception:
+        return None
 
 
 class JsonEmitter:
@@ -306,9 +358,37 @@ class TactileEngine(threading.Thread):
         self._recorder_lock = threading.Lock()
         self._recorders: list[TactileRecorder] = []
         self._requested_recording = config.record_directory
+        self._calibration_commands: queue.Queue[
+            tuple[str, dict[str, Any], str | None]
+        ] = queue.Queue()
+        self._calibration_abort = threading.Event()
+        self._calibration_session: _TactileCalibrationSession | None = None
+        self._active_tactile_config_path = config.tactile_config_path
+        self._tactile_calibration_directory = config.tactile_calibration_directory
+        if self._tactile_calibration_directory is None:
+            from dm_gripper.runtime.maintenance import (
+                default_tactile_calibration_directory,
+            )
+
+            self._tactile_calibration_directory = (
+                default_tactile_calibration_directory()
+            )
 
     def request_stop(self) -> None:
         self._stop_event.set()
+        self._calibration_abort.set()
+
+    def post_calibration(
+        self,
+        action: str,
+        arguments: dict[str, Any],
+        request_id: str | None,
+    ) -> None:
+        self._calibration_commands.put((action, arguments, request_id))
+
+    def abort_calibration(self) -> None:
+        self._calibration_abort.set()
+        self._calibration_commands.put(("abort_tactile_calibration", {}, None))
 
     def set_paused(self, paused: bool) -> None:
         if paused:
@@ -353,6 +433,375 @@ class TactileEngine(threading.Thread):
         for recorder in recorders:
             recorder.close()
         self._emitter.emit("recording_status", active=False, frame_count=total)
+
+    def tactile_calibration_record(self) -> dict[str, Any] | None:
+        return _describe_tactile_config_record(
+            self._active_tactile_config_path,
+            self._tactile_calibration_directory,
+        )
+
+    def _emit_calibration_phase(
+        self,
+        phase: str,
+        message: str,
+        *,
+        progress: float | None = None,
+        result: dict[str, Any] | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "phase": phase,
+            "message": message,
+            "running": phase not in {"idle", "complete", "failed"},
+        }
+        if progress is not None:
+            payload["progress"] = progress
+        if result is not None:
+            payload["result"] = result
+        self._emitter.emit("tactile_calibration_phase", **payload)
+
+    def _capture_calibration_stage(
+        self,
+        phase: str,
+        message: str,
+        *,
+        samples: int,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        from dm_gripper.runtime.maintenance import (
+            SynchronizedTactileReader,
+            capture_calibration_samples,
+        )
+
+        self._emit_calibration_phase(phase, message, progress=0.0)
+        reader = SynchronizedTactileReader(
+            self._sources[0],
+            self._sources[1],
+            max_pair_delta_ms=35.0,
+        )
+        reader.start()
+        try:
+            return capture_calibration_samples(
+                reader,
+                samples,
+                progress=lambda completed, total: self._emit_calibration_phase(
+                    phase,
+                    message,
+                    progress=completed / total,
+                ),
+                abort_requested=self._calibration_abort.is_set,
+            )
+        finally:
+            reader.stop()
+
+    def _require_tactile_calibration_sources(self) -> tuple[Any, Any]:
+        if len(self._sources) != 2:
+            raise RuntimeError("触觉标定需要直接连接两块传感器")
+        left, right = self._sources
+        for source in (left, right):
+            if not callable(getattr(source, "calibrate_no_contact", None)):
+                raise RuntimeError("触觉标定只支持 Studio 主动连接的 Xense 设备")
+            outputs = set(getattr(source, "outputs", ()))
+            if not {TactileOutput.DEPTH, TactileOutput.FORCE_RESULTANT}.issubset(
+                outputs
+            ):
+                raise RuntimeError("触觉标定需要在数据源设置中启用推理输出")
+        return left, right
+
+    def _control_template(self) -> tuple[Any, Any]:
+        from dm_gripper.runtime.maintenance import (
+            DirectForceControllerConfig,
+            TactileRuntimeConfig,
+            TactileSystemConfig,
+        )
+
+        path = self._active_tactile_config_path
+        if path is None:
+            return TactileRuntimeConfig(), DirectForceControllerConfig()
+        config = TactileSystemConfig.load(path)
+        return config.runtime, config.direct_force
+
+    def _start_tactile_calibration(
+        self,
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        if self._calibration_session is not None:
+            raise RuntimeError("已有触觉标定正在进行")
+        with self._recorder_lock:
+            if self._recorders:
+                raise RuntimeError("请先停止样本记录再进行触觉标定")
+        left, right = self._require_tactile_calibration_sources()
+        requested_left = str(arguments.get("left_serial") or left.sensor_id)
+        requested_right = str(arguments.get("right_serial") or right.sensor_id)
+        if requested_left != left.sensor_id or requested_right != right.sensor_id:
+            raise RuntimeError("左右传感器顺序与当前 Studio 数据源不一致")
+        samples = int(arguments.get("samples", 120))
+        if not 30 <= samples <= 1000:
+            raise ValueError("触觉标定采样数必须在 30 到 1000 之间")
+        runtime, direct_force = self._control_template()
+        self._calibration_abort.clear()
+        self._emit_calibration_phase(
+            "calibrating_reference",
+            "正在执行 Xense 无接触校零",
+        )
+        for _ in range(5):
+            if self._calibration_abort.is_set():
+                raise RuntimeError("触觉标定已中止")
+            left.read()
+            right.read()
+        left.calibrate_no_contact()
+        right.calibrate_no_contact()
+        for _ in range(5):
+            if self._calibration_abort.is_set():
+                raise RuntimeError("触觉标定已中止")
+            left.read()
+            right.read()
+        baseline = self._capture_calibration_stage(
+            "capturing_baseline",
+            "正在采集双侧无接触基线",
+            samples=samples,
+        )
+        self._calibration_session = _TactileCalibrationSession(
+            left_serial=left.sensor_id,
+            right_serial=right.sensor_id,
+            baseline_left_force=baseline[0],
+            baseline_right_force=baseline[1],
+            baseline_left_depth=baseline[2],
+            baseline_right_depth=baseline[3],
+            runtime=runtime,
+            direct_force=direct_force,
+        )
+        result = {"left_serial": left.sensor_id, "right_serial": right.sensor_id}
+        self._emit_calibration_phase(
+            "awaiting_left_press",
+            "请只垂直按压左侧触觉面中心并保持稳定",
+            result=result,
+        )
+        return result
+
+    def _capture_tactile_calibration(
+        self,
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        session = self._calibration_session
+        if session is None:
+            raise RuntimeError("当前没有进行中的触觉标定")
+        stage = str(arguments.get("stage", ""))
+        if stage != session.next_stage:
+            raise RuntimeError(
+                f"当前应采集 {session.next_stage} 阶段，收到 {stage or '空'}"
+            )
+        samples = int(arguments.get("samples", 120))
+        if not 30 <= samples <= 1000:
+            raise ValueError("触觉标定采样数必须在 30 到 1000 之间")
+        if stage == "left":
+            captured = self._capture_calibration_stage(
+                "capturing_left_press",
+                "正在采集左侧稳定按压响应",
+                samples=samples,
+            )
+            from dm_gripper.runtime.maintenance import calibrate_sensor_response
+
+            calibrate_sensor_response(
+                session.left_serial,
+                session.baseline_left_force,
+                captured[0],
+                session.baseline_left_depth,
+                captured[2],
+            )
+            session.loaded_left_force = captured[0]
+            session.loaded_left_depth = captured[2]
+            session.next_stage = "right"
+            self._emit_calibration_phase(
+                "awaiting_right_press",
+                "请释放左侧，再只垂直按压右侧触觉面中心",
+            )
+            return {"captured": "left"}
+        if stage == "right":
+            captured = self._capture_calibration_stage(
+                "capturing_right_press",
+                "正在采集右侧稳定按压响应",
+                samples=samples,
+            )
+            from dm_gripper.runtime.maintenance import calibrate_sensor_response
+
+            calibrate_sensor_response(
+                session.right_serial,
+                session.baseline_right_force,
+                captured[1],
+                session.baseline_right_depth,
+                captured[3],
+            )
+            session.loaded_right_force = captured[1]
+            session.loaded_right_depth = captured[3]
+            session.next_stage = "release"
+            self._emit_calibration_phase(
+                "awaiting_release",
+                "请释放两侧触觉面，保持完全无接触",
+            )
+            return {"captured": "right"}
+        return self._finish_tactile_calibration(session, samples=samples)
+
+    def _finish_tactile_calibration(
+        self,
+        session: _TactileCalibrationSession,
+        *,
+        samples: int,
+    ) -> dict[str, Any]:
+        from dm_gripper.runtime.maintenance import (
+            build_tactile_control_config,
+            calibrate_sensor_response,
+            release_diagnostics,
+        )
+        from dm_gripper.runtime.maintenance import TactileCalibrationArchive
+
+        if (
+            session.loaded_left_force is None
+            or session.loaded_left_depth is None
+            or session.loaded_right_force is None
+            or session.loaded_right_depth is None
+        ):
+            raise RuntimeError("左右按压响应尚未完整采集")
+        released = self._capture_calibration_stage(
+            "capturing_release",
+            "正在验证释放后的回零状态",
+            samples=samples,
+        )
+        self._emit_calibration_phase("saving", "正在验证结果并保存完整配置")
+        left = calibrate_sensor_response(
+            session.left_serial,
+            session.baseline_left_force,
+            session.loaded_left_force,
+            session.baseline_left_depth,
+            session.loaded_left_depth,
+        )
+        right = calibrate_sensor_response(
+            session.right_serial,
+            session.baseline_right_force,
+            session.loaded_right_force,
+            session.baseline_right_depth,
+            session.loaded_right_depth,
+        )
+        release = {
+            "left": release_diagnostics(
+                session.baseline_left_force,
+                released[0],
+            ),
+            "right": release_diagnostics(
+                session.baseline_right_force,
+                released[1],
+            ),
+        }
+        if not all(
+            bool(side["returned_to_baseline"]) for side in release.values()
+        ):
+            self._emitter.log(
+                "warning",
+                "触觉标定已保存，但释放后仍有可见零点偏移；使用前建议查看力曲线",
+            )
+        payload = build_tactile_control_config(
+            left,
+            right,
+            runtime=session.runtime,
+            direct_force=session.direct_force,
+        )
+        payload["release_validation"] = release
+        archive = TactileCalibrationArchive(self._tactile_calibration_directory)
+        path, calibration_id, created_at = archive.allocate_path(
+            left_serial=session.left_serial,
+            right_serial=session.right_serial,
+        )
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        record = archive.activate(
+            path,
+            calibration_id=calibration_id,
+            created_at=created_at,
+            left_serial=session.left_serial,
+            right_serial=session.right_serial,
+        )
+        self._active_tactile_config_path = Path(record.path)
+        self._calibration_session = None
+        result = {
+            "record": record.to_dict(),
+            "left": {
+                "serial_number": left["serial_number"],
+                "normal_axis": left["normal_axis"],
+                "response_snr": left["response_snr"],
+            },
+            "right": {
+                "serial_number": right["serial_number"],
+                "normal_axis": right["normal_axis"],
+                "response_snr": right["response_snr"],
+            },
+            "release_validation": release,
+        }
+        self._emit_calibration_phase(
+            "complete",
+            "双触觉标定完成，完整控制配置已设为当前版本",
+            progress=1.0,
+            result=result,
+        )
+        return result
+
+    def _execute_calibration_command(
+        self,
+        action: str,
+        arguments: dict[str, Any],
+    ) -> Any:
+        if action == "calibrate_tactile":
+            return self._start_tactile_calibration(arguments)
+        if action == "capture_tactile_calibration":
+            return self._capture_tactile_calibration(arguments)
+        if action == "abort_tactile_calibration":
+            self._calibration_abort.set()
+            self._calibration_session = None
+            self._emit_calibration_phase("idle", "触觉标定已中止")
+            return None
+        raise ValueError(f"未知触觉标定操作：{action}")
+
+    def _process_calibration_commands(self) -> None:
+        while True:
+            try:
+                action, arguments, request_id = self._calibration_commands.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                result = self._execute_calibration_command(action, arguments)
+            except Exception as exc:
+                if action == "calibrate_tactile":
+                    self._calibration_session = None
+                    self._emit_calibration_phase("failed", str(exc))
+                elif action == "capture_tactile_calibration":
+                    session = self._calibration_session
+                    if session is not None:
+                        retry_phase = {
+                            "left": "awaiting_left_press",
+                            "right": "awaiting_right_press",
+                            "release": "awaiting_release",
+                        }[session.next_stage]
+                        self._emit_calibration_phase(
+                            retry_phase,
+                            f"采集未通过：{exc}。调整后可重新采集当前阶段",
+                        )
+                self._emitter.emit(
+                    "action_result",
+                    request_id=request_id,
+                    action=action,
+                    ok=False,
+                    message=str(exc),
+                    result=None,
+                )
+                self._emitter.log("error", f"{action}：{exc}")
+            else:
+                self._emitter.emit(
+                    "action_result",
+                    request_id=request_id,
+                    action=action,
+                    ok=True,
+                    message="操作完成",
+                    result=result,
+                )
 
     def run(self) -> None:
         meters = {source.sensor_id: _FrameRate() for source in self._sources}
@@ -410,6 +859,7 @@ class TactileEngine(threading.Thread):
             while not self._stop_event.is_set() and (
                 self._config.max_frames == 0 or updates < self._config.max_frames
             ):
+                self._process_calibration_commands()
                 if self._paused.is_set():
                     time.sleep(0.025)
                     continue
@@ -589,6 +1039,14 @@ class MotorEngine(threading.Thread):
         self._orientation_value = False
         self._device: Any = None
         self._controller: Any = None
+        self._active_calibration_path = config.calibration_path
+        self._calibration_directory = config.calibration_directory
+        if self._calibration_directory is None:
+            from dm_gripper.runtime.maintenance import (
+                default_mechanical_calibration_directory,
+            )
+
+            self._calibration_directory = default_mechanical_calibration_directory()
 
     def post(
         self,
@@ -655,7 +1113,7 @@ class MotorEngine(threading.Thread):
                 device.disable(self._config.can_id)
                 time.sleep(0.005)
             calibrated_mechanism = read_commissioning_mechanism(
-                self._config.calibration_path
+                self._active_calibration_path
             )
             controller = GripperController(
                 device,
@@ -666,8 +1124,11 @@ class MotorEngine(threading.Thread):
                 # real mechanism on the calibration page before motion starts.
                 mechanism=calibrated_mechanism or MechanismType.RACK_AND_PINION,
             )
-            if self._config.calibration_path.is_file():
-                controller.load_calibration(str(self._config.calibration_path))
+            if (
+                self._active_calibration_path is not None
+                and self._active_calibration_path.is_file()
+            ):
+                controller.load_calibration(str(self._active_calibration_path))
             if (
                 calibrated_mechanism is not None
                 and self._config.friction_path is not None
@@ -699,6 +1160,47 @@ class MotorEngine(threading.Thread):
         if device is not None:
             device.close()
         self._emitter.emit("motor_connection", connected=False)
+
+    def _commission_motor(self) -> dict[str, Any]:
+        if self._controller is not None or self._device is not None:
+            raise RuntimeError("初始化新电机前请先断开当前夹爪")
+
+        from dm_gripper.runtime.maintenance import commission_damiao_motor
+
+        def report_progress(phase: str, message: str) -> None:
+            self._emitter.emit(
+                "motor_commissioning",
+                phase=phase,
+                message=message,
+                running=phase != "complete",
+                result=None,
+            )
+
+        try:
+            result = commission_damiao_motor(
+                target_can_id=self._config.can_id,
+                target_master_id=self._config.master_id,
+                adapter_serial=self._config.adapter_serial,
+                progress=report_progress,
+            )
+        except Exception as exc:
+            self._emitter.emit(
+                "motor_commissioning",
+                phase="failed",
+                message=str(exc),
+                running=False,
+                result=None,
+            )
+            raise
+        payload = result.to_dict()
+        self._emitter.emit(
+            "motor_commissioning",
+            phase="complete",
+            message="新电机初始化完成，可连接夹爪并进行机械标定",
+            running=False,
+            result=payload,
+        )
+        return payload
 
     def _resolve_calibration_orientation(self) -> bool:
         self._orientation_event.clear()
@@ -740,6 +1242,13 @@ class MotorEngine(threading.Thread):
         stroke_mm: float | None,
     ) -> dict[str, Any]:
         controller = self._require_controller()
+        from dm_gripper.runtime.maintenance import MechanicalCalibrationArchive
+
+        archive = MechanicalCalibrationArchive(self._calibration_directory)
+        record_path, calibration_id, created_at = archive.allocate_path(
+            mechanism=mechanism,
+            can_id=self._config.can_id,
+        )
         self._abort_action.clear()
         self._emitter.emit("calibration_phase", phase="finding_limits")
         try:
@@ -755,7 +1264,17 @@ class MotorEngine(threading.Thread):
                 orientation_resolver=self._resolve_calibration_orientation,
             )
             self._emitter.emit("calibration_phase", phase="saving_mapping")
-            controller.save_calibration(str(self._config.calibration_path))
+            controller.save_calibration(str(record_path))
+            record = archive.activate(
+                record_path,
+                calibration_id=calibration_id,
+                created_at=created_at,
+                mechanism=mechanism,
+                can_id=self._config.can_id,
+                master_id=self._config.master_id,
+                adapter_serial=self._config.adapter_serial,
+            )
+            self._active_calibration_path = Path(record.path)
             controller.enable()
         except Exception:
             try:
@@ -763,8 +1282,38 @@ class MotorEngine(threading.Thread):
             except Exception:
                 pass
             raise
-        self._emitter.emit("calibration_phase", phase="complete")
-        return self._state_snapshot(controller)
+        record_payload = record.to_dict()
+        self._emitter.emit(
+            "calibration_phase",
+            phase="complete",
+            record=record_payload,
+        )
+        result = self._state_snapshot(controller)
+        result["calibration_record"] = record_payload
+        return result
+
+    def calibration_record(self) -> dict[str, Any] | None:
+        """Describe the active record without exposing infrastructure to the UI."""
+
+        path = self._active_calibration_path
+        if path is None:
+            return None
+        from dm_gripper.runtime.maintenance import MechanicalCalibrationArchive
+
+        archive = MechanicalCalibrationArchive(self._calibration_directory)
+        archived = archive.describe_active()
+        if archived is not None and Path(archived.path) == path:
+            return archived.to_dict()
+        return {
+            "calibration_id": None,
+            "created_at": None,
+            "path": str(path),
+            "mechanism": None,
+            "can_id": self._config.can_id,
+            "master_id": self._config.master_id,
+            "adapter_serial": self._config.adapter_serial,
+            "legacy": True,
+        }
 
     def _wait_for_position(self, controller: Any, target: float) -> None:
         deadline = time.monotonic() + max(5.0, controller.move_duration * 4.0)
@@ -828,6 +1377,8 @@ class MotorEngine(threading.Thread):
             return self._connect()
         if name == "disconnect":
             return self._disconnect()
+        if name == "commission_motor":
+            return self._commission_motor()
         controller = self._require_controller()
         if name == "emergency":
             controller.stop()
@@ -977,6 +1528,15 @@ class StudioServer:
         if action == "record_stop":
             self._tactile.stop_recording()
             return
+        if action in {"calibrate_tactile", "capture_tactile_calibration"}:
+            if not isinstance(self._tactile, TactileEngine):
+                raise RuntimeError("触觉标定需要 Studio 主动连接两块 Xense 设备")
+            self._tactile.post_calibration(action, arguments, request_id)
+            return
+        if action == "abort_tactile_calibration":
+            if isinstance(self._tactile, TactileEngine):
+                self._tactile.abort_calibration()
+            return
         if action == "calibration_orientation":
             self._motor.provide_calibration_orientation(
                 bool(arguments.get("limit_b_is_open"))
@@ -1000,7 +1560,36 @@ class StudioServer:
                 "can_id": self._config.can_id,
                 "master_id": self._config.master_id,
                 "adapter_serial": self._config.adapter_serial,
-                "calibration_path": str(self._config.calibration_path),
+                "calibration_path": (
+                    None
+                    if self._motor._active_calibration_path is None
+                    else str(self._motor._active_calibration_path)
+                ),
+                "calibration_directory": str(self._motor._calibration_directory),
+                "calibration_record": self._motor.calibration_record(),
+                "tactile_config_path": (
+                    str(self._tactile._active_tactile_config_path)
+                    if isinstance(self._tactile, TactileEngine)
+                    and self._tactile._active_tactile_config_path is not None
+                    else None
+                    if self._config.tactile_config_path is None
+                    else str(self._config.tactile_config_path)
+                ),
+                "tactile_calibration_directory": (
+                    str(self._tactile._tactile_calibration_directory)
+                    if isinstance(self._tactile, TactileEngine)
+                    else None
+                    if self._config.tactile_calibration_directory is None
+                    else str(self._config.tactile_calibration_directory)
+                ),
+                "tactile_calibration_record": (
+                    self._tactile.tactile_calibration_record()
+                    if isinstance(self._tactile, TactileEngine)
+                    else _describe_tactile_config_record(
+                        self._config.tactile_config_path,
+                        self._config.tactile_calibration_directory,
+                    )
+                ),
                 "friction_path": (
                     None
                     if self._config.friction_path is None

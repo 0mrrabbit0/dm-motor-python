@@ -1,11 +1,13 @@
 """DaMiao motor and CAN-FD driver."""
 
+from .commissioning import MotorCommissioningResult, commission_damiao_motor
 from .controller import GripperController, GripperMode, GripperState
 from .device import (
     CtrlMode,
     DmCommunicationError,
     DmDevice,
     MotorType,
+    ParameterReply,
     decode_feedback,
     encode_mit,
     encode_pos_force,
@@ -20,6 +22,9 @@ __all__ = [
     "GripperMode",
     "GripperState",
     "MotorType",
+    "MotorCommissioningResult",
+    "ParameterReply",
+    "commission_damiao_motor",
     "decode_feedback",
     "encode_mit",
     "encode_pos_force",

@@ -3,6 +3,7 @@ import os
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -25,12 +26,236 @@ from dm_gripper.core.tactile_models import (
     TactileOutput,
     TactileSample,
 )
+from dm_gripper.infrastructure.config.calibration import write_gripper_calibration
 
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class TactileStudioProtocolTests(unittest.TestCase):
+    def test_tactile_calibration_writes_one_complete_active_config(self):
+        class Source:
+            def __init__(self, sensor_id):
+                self.sensor_id = sensor_id
+                self.outputs = (TactileOutput.DEPTH, TactileOutput.FORCE_RESULTANT)
+                self.calibrations = 0
+
+            def read(self):
+                return None
+
+            def calibrate_no_contact(self):
+                self.calibrations += 1
+
+        base = np.zeros((30, 3), dtype=np.float64)
+        left_loaded = np.tile((0.01, 0.02, 0.6), (30, 1))
+        right_loaded = np.tile((0.01, -0.5, 0.02), (30, 1))
+        depth = np.zeros((30, 3), dtype=np.float64)
+        left_depth = np.tile((0.0, -0.1, 0.3), (30, 1))
+        right_depth = np.tile((0.0, -0.2, 0.4), (30, 1))
+        stages = [
+            (base, base, depth, depth),
+            (left_loaded, base, left_depth, depth),
+            (base, right_loaded, depth, right_depth),
+            (base, base, depth, depth),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / "existing-tactile-control.json"
+            template.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "left": {
+                            "serial_number": "OLD_LEFT",
+                            "validated": True,
+                            "normal_axis": 2,
+                            "force_bias_raw": [0.0, 0.0, 0.0],
+                            "force_scale_n_per_raw": [1.0, 1.0, 1.0],
+                        },
+                        "right": {
+                            "serial_number": "OLD_RIGHT",
+                            "validated": True,
+                            "normal_axis": 2,
+                            "force_bias_raw": [0.0, 0.0, 0.0],
+                            "force_scale_n_per_raw": [1.0, 1.0, 1.0],
+                        },
+                        "runtime": {"verified_max_force_n": 3.5},
+                        "direct_force": {"force_gain_pct_s2_per_n": 275.0},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            config = StudioBackendConfig(
+                history_seconds=12.0,
+                record_directory=None,
+                max_frames=0,
+                paced_source=False,
+                adapter_serial=None,
+                can_id=1,
+                master_id=17,
+                calibration_path=None,
+                tactile_config_path=template,
+                tactile_calibration_directory=root,
+            )
+            left = Source("LEFT")
+            right = Source("RIGHT")
+            emitter = JsonEmitter()
+            engine = TactileEngine([left, right], config, emitter)
+            with (
+                patch.object(emitter, "emit"),
+                patch.object(
+                    engine,
+                    "_capture_calibration_stage",
+                    side_effect=stages,
+                ),
+            ):
+                engine._start_tactile_calibration(
+                    {"left_serial": "LEFT", "right_serial": "RIGHT", "samples": 30}
+                )
+                engine._capture_tactile_calibration({"stage": "left", "samples": 30})
+                engine._capture_tactile_calibration({"stage": "right", "samples": 30})
+                result = engine._capture_tactile_calibration(
+                    {"stage": "release", "samples": 30}
+                )
+
+            record_path = Path(result["record"]["path"])
+            payload = json.loads(record_path.read_text(encoding="utf-8"))
+            self.assertEqual(left.calibrations, 1)
+            self.assertEqual(right.calibrations, 1)
+            self.assertEqual(payload["left"]["normal_axis"], 2)
+            self.assertEqual(payload["right"]["normal_axis"], 1)
+            self.assertIn("runtime", payload)
+            self.assertIn("direct_force", payload)
+            self.assertEqual(payload["runtime"]["verified_max_force_n"], 3.5)
+            self.assertEqual(
+                payload["direct_force"]["force_gain_pct_s2_per_n"],
+                275.0,
+            )
+            self.assertEqual(engine._active_tactile_config_path, record_path)
+            self.assertEqual(
+                json.loads((root / "active.json").read_text(encoding="utf-8"))[
+                    "active_file"
+                ],
+                record_path.name,
+            )
+
+    def test_mechanical_calibration_creates_and_activates_a_unique_record(self):
+        class Controller:
+            def disable(self):
+                pass
+
+            def select_mechanism_for_calibration(self, mechanism):
+                self.mechanism = mechanism
+
+            def calibrate_auto(self, **_kwargs):
+                pass
+
+            def save_calibration(self, path):
+                write_gripper_calibration(
+                    path,
+                    mechanism=self.mechanism,
+                    angle_close=0.0,
+                    angle_open=7.25,
+                    stroke_mm=70.0,
+                )
+
+            def enable(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = StudioBackendConfig(
+                history_seconds=12.0,
+                record_directory=None,
+                max_frames=0,
+                paced_source=False,
+                adapter_serial="ADAPTER",
+                can_id=1,
+                master_id=17,
+                calibration_path=None,
+                calibration_directory=root,
+            )
+            emitter = JsonEmitter()
+            engine = MotorEngine(config, emitter)
+            engine._controller = Controller()
+            with (
+                patch.object(emitter, "emit"),
+                patch.object(engine, "_state_snapshot", return_value={}),
+            ):
+                result = engine._calibrate(
+                    mechanism="rack_and_pinion",
+                    stroke_mm=70.0,
+                )
+
+            record = result["calibration_record"]
+            record_path = Path(record["path"])
+            self.assertEqual(record_path.parent, root)
+            self.assertTrue(record_path.is_file())
+            self.assertEqual(engine._active_calibration_path, record_path)
+            self.assertEqual(
+                json.loads((root / "active.json").read_text(encoding="utf-8"))[
+                    "active_file"
+                ],
+                record_path.name,
+            )
+
+    def test_motor_commissioning_requires_disconnected_controller(self):
+        config = StudioBackendConfig(
+            history_seconds=12.0,
+            record_directory=None,
+            max_frames=0,
+            paced_source=False,
+            adapter_serial=None,
+            can_id=3,
+            master_id=19,
+            calibration_path=ROOT / "gripper_calibration.json",
+        )
+        engine = MotorEngine(config, JsonEmitter())
+        engine._controller = object()
+
+        with self.assertRaisesRegex(RuntimeError, "请先断开"):
+            engine._execute("commission_motor", {})
+
+    def test_motor_commissioning_forwards_studio_ids_and_emits_result(self):
+        config = StudioBackendConfig(
+            history_seconds=12.0,
+            record_directory=None,
+            max_frames=0,
+            paced_source=False,
+            adapter_serial="ADAPTER",
+            can_id=3,
+            master_id=19,
+            calibration_path=ROOT / "gripper_calibration.json",
+        )
+        emitter = JsonEmitter()
+        engine = MotorEngine(config, emitter)
+
+        class Result:
+            def to_dict(self):
+                return {"verified": True, "target_can_id": 3}
+
+        with (
+            patch.object(emitter, "emit") as emit,
+            patch(
+                "dm_gripper.runtime.maintenance.commission_damiao_motor",
+                return_value=Result(),
+            ) as commission,
+        ):
+            result = engine._execute("commission_motor", {})
+
+        self.assertEqual(result, {"verified": True, "target_can_id": 3})
+        commission.assert_called_once()
+        self.assertEqual(commission.call_args.kwargs["target_can_id"], 3)
+        self.assertEqual(commission.call_args.kwargs["target_master_id"], 19)
+        self.assertEqual(commission.call_args.kwargs["adapter_serial"], "ADAPTER")
+        self.assertTrue(
+            any(
+                call.args[0] == "motor_commissioning"
+                and call.kwargs.get("phase") == "complete"
+                for call in emit.call_args_list
+            )
+        )
+
     def test_calibration_requires_mechanism_from_the_page(self):
         config = StudioBackendConfig(
             history_seconds=12.0,

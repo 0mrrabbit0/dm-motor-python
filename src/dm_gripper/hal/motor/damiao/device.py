@@ -3,7 +3,6 @@
 Uses the usb_class Cython driver (third_party/dm_device_sdk/) for USB-CAN communication.
 Supports MIT, POS_VEL, VEL, and POS_FORCE control modes.
 """
-from enum import IntEnum
 import glob
 import math
 import os
@@ -13,6 +12,8 @@ import sys
 import sysconfig
 import threading
 import time
+from dataclasses import dataclass
+from enum import IntEnum
 
 
 # ---------- Locate and import usb_class driver ----------
@@ -239,6 +240,16 @@ class DmCommunicationError(RuntimeError):
     """The DM USB-CANFD adapter failed to transmit a command."""
 
 
+@dataclass(frozen=True)
+class ParameterReply:
+    """One acknowledged motor parameter transaction."""
+
+    can_id: int
+    operation: int
+    register_id: int
+    value: int
+
+
 class DmDevice:
     """Motor controller wrapping the usb_class Cython driver."""
 
@@ -254,6 +265,11 @@ class DmDevice:
         self._latest_time = {}
         self._lock = threading.Lock()
         self._send_lock = threading.Lock()
+        self._parameter_condition = threading.Condition()
+        self._parameter_sequence = 0
+        self._parameter_replies: dict[
+            tuple[int, int, int], tuple[int, ParameterReply]
+        ] = {}
         self._hw = None
         self.sent_count = 0
         self.err_count = 0
@@ -263,6 +279,30 @@ class DmDevice:
         """Callback from usb_class when a CAN frame is received."""
         cid = frame.head.id
         if cid == 0x7FF:
+            data = getattr(frame, "data", getattr(frame, "payload", ()))
+            try:
+                payload = bytes(data[:8])
+            except Exception:
+                return
+            if len(payload) < 8 or payload[2] not in (0x33, 0x55):
+                return
+            reply = ParameterReply(
+                can_id=payload[0] | (payload[1] << 8),
+                operation=payload[2],
+                register_id=payload[3],
+                value=(
+                    payload[4]
+                    | (payload[5] << 8)
+                    | (payload[6] << 16)
+                    | (payload[7] << 24)
+                ),
+            )
+            with self._parameter_condition:
+                self._parameter_sequence += 1
+                self._parameter_replies[
+                    (reply.operation, reply.can_id, reply.register_id)
+                ] = (self._parameter_sequence, reply)
+                self._parameter_condition.notify_all()
             return
         try:
             fb = decode_feedback(frame, self.pmax, self.vmax, self.tmax)
@@ -430,6 +470,86 @@ class DmDevice:
         idl = can_id & 0xff
         idh = (can_id >> 8) & 0xff
         self.send(0x7FF, [idl, idh, 0x33, rid, 0, 0, 0, 0])
+
+    def _wait_parameter_reply(
+        self,
+        *,
+        operation: int,
+        can_ids: tuple[int, ...],
+        register_id: int,
+        after_sequence: int,
+        timeout_s: float,
+    ) -> ParameterReply:
+        deadline = time.monotonic() + timeout_s
+        keys = tuple((operation, can_id, register_id) for can_id in can_ids)
+        with self._parameter_condition:
+            while True:
+                received = [
+                    reply
+                    for key in keys
+                    if (reply := self._parameter_replies.get(key)) is not None
+                    and reply[0] > after_sequence
+                ]
+                if received:
+                    return max(received, key=lambda item: item[0])[1]
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    operation_name = "read" if operation == 0x33 else "write"
+                    formatted_ids = "/".join(f"0x{value:X}" for value in can_ids)
+                    raise DmCommunicationError(
+                        f"timed out waiting for parameter {operation_name} ACK: "
+                        f"CAN_ID={formatted_ids}, RID={register_id}"
+                    )
+                self._parameter_condition.wait(remaining)
+
+    def read_param_value(
+        self,
+        can_id: int,
+        register_id: int,
+        *,
+        timeout_s: float = 0.5,
+    ) -> int:
+        """Read one motor parameter and require a matching fresh response."""
+
+        with self._parameter_condition:
+            sequence = self._parameter_sequence
+        self.read_param(can_id, register_id)
+        return self._wait_parameter_reply(
+            operation=0x33,
+            can_ids=(can_id,),
+            register_id=register_id,
+            after_sequence=sequence,
+            timeout_s=timeout_s,
+        ).value
+
+    def write_param_verified(
+        self,
+        can_id: int,
+        register_id: int,
+        value: int,
+        *,
+        timeout_s: float = 0.5,
+        acknowledgement_can_ids: tuple[int, ...] | None = None,
+    ) -> int:
+        """Write one motor parameter and require an ACK with the same value."""
+
+        with self._parameter_condition:
+            sequence = self._parameter_sequence
+        self.write_param(can_id, register_id, value)
+        stored = self._wait_parameter_reply(
+            operation=0x55,
+            can_ids=acknowledgement_can_ids or (can_id,),
+            register_id=register_id,
+            after_sequence=sequence,
+            timeout_s=timeout_s,
+        ).value
+        expected = value & 0xFFFFFFFF
+        if stored != expected:
+            raise DmCommunicationError(
+                f"parameter write verification failed: CAN_ID=0x{can_id:X}, "
+                f"RID={register_id}, expected={expected}, acknowledged={stored}"
+            )
+        return stored
 
     def save_params(self, can_id: int):
         idl = can_id & 0xff

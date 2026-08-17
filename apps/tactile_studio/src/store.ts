@@ -1,11 +1,16 @@
 import { create } from "zustand";
 import type {
   BackendEvent,
+  CalibrationRecord,
   HistoryPoint,
   LogEntry,
+  MotorCommissioningState,
+  MotorRuntimeConfig,
   MotorState,
   SensorFrame,
   SourceOptions,
+  TactileCalibrationRecord,
+  TactileCalibrationState,
   VisualMode,
   Workspace,
 } from "./types";
@@ -16,6 +21,8 @@ interface StudioState {
   backendOnline: boolean;
   backendPython: string | null;
   motorRuntimeError: string | null;
+  motorRuntimeConfig: MotorRuntimeConfig;
+  motorCommissioning: MotorCommissioningState;
   tactileState: "starting" | "online" | "paused" | "fault" | "offline";
   motorConnected: boolean;
   paused: boolean;
@@ -28,6 +35,11 @@ interface StudioState {
   toast: LogEntry | null;
   orientationRequested: boolean;
   calibrationPhase: string;
+  calibrationDirectory: string | null;
+  calibrationRecord: CalibrationRecord | null;
+  tactileCalibrationDirectory: string | null;
+  tactileCalibrationRecord: TactileCalibrationRecord | null;
+  tactileCalibration: TactileCalibrationState;
   speedTestPhase: string;
   speedResult: Record<string, number> | null;
   sourceDialogOpen: boolean;
@@ -75,6 +87,10 @@ const actionName: Record<string, string> = {
   calibrate: "夹爪标定",
   measure_speed: "空载速度测试",
   apply_parameters: "更新控制参数",
+  commission_motor: "初始化新电机",
+  calibrate_tactile: "触觉无接触标定",
+  capture_tactile_calibration: "触觉响应采集",
+  abort_tactile_calibration: "中止触觉标定",
 };
 
 export const useStudioStore = create<StudioState>((set) => ({
@@ -83,6 +99,13 @@ export const useStudioStore = create<StudioState>((set) => ({
   backendOnline: false,
   backendPython: null,
   motorRuntimeError: null,
+  motorRuntimeConfig: { canId: 1, masterId: 17 },
+  motorCommissioning: {
+    phase: "idle",
+    message: "等待开始",
+    running: false,
+    result: null,
+  },
   tactileState: "starting",
   motorConnected: false,
   paused: false,
@@ -95,6 +118,17 @@ export const useStudioStore = create<StudioState>((set) => ({
   toast: null,
   orientationRequested: false,
   calibrationPhase: "idle",
+  calibrationDirectory: null,
+  calibrationRecord: null,
+  tactileCalibrationDirectory: null,
+  tactileCalibrationRecord: null,
+  tactileCalibration: {
+    phase: "idle",
+    message: "等待开始",
+    running: false,
+    progress: null,
+    result: null,
+  },
   speedTestPhase: "idle",
   speedResult: null,
   sourceDialogOpen: false,
@@ -121,6 +155,19 @@ export const useStudioStore = create<StudioState>((set) => ({
           ? `${String(runtime.python)} · ${String(runtime.python_version || "")}`
           : null,
         motorRuntimeError: runtime.available === false ? String(runtime.error || "未知错误") : null,
+        motorRuntimeConfig: {
+          canId: Number(config.can_id ?? 1),
+          masterId: Number(config.master_id ?? 17),
+        },
+        calibrationDirectory: config.calibration_directory
+          ? String(config.calibration_directory)
+          : null,
+        calibrationRecord: (config.calibration_record as CalibrationRecord) || null,
+        tactileCalibrationDirectory: config.tactile_calibration_directory
+          ? String(config.tactile_calibration_directory)
+          : null,
+        tactileCalibrationRecord:
+          (config.tactile_calibration_record as TactileCalibrationRecord) || null,
       });
       return;
     }
@@ -129,6 +176,19 @@ export const useStudioStore = create<StudioState>((set) => ({
         backendOnline: false,
         backendPython: null,
         motorRuntimeError: null,
+        motorCommissioning: {
+          phase: "idle",
+          message: "等待开始",
+          running: false,
+          result: null,
+        },
+        tactileCalibration: {
+          phase: "idle",
+          message: "等待开始",
+          running: false,
+          progress: null,
+          result: null,
+        },
         tactileState: "starting",
         sensors: [],
         histories: {},
@@ -136,7 +196,19 @@ export const useStudioStore = create<StudioState>((set) => ({
       return;
     }
     if (event.type === "backend_stopped" || event.type === "backend_exit") {
-      set({ backendOnline: false, tactileState: "offline", motorConnected: false });
+      set((current) => ({
+        backendOnline: false,
+        tactileState: "offline",
+        motorConnected: false,
+        motorCommissioning: current.motorCommissioning.running
+          ? {
+              phase: "failed",
+              message: "硬件引擎已停止，初始化未完成",
+              running: false,
+              result: null,
+            }
+          : current.motorCommissioning,
+      }));
       return;
     }
     if (event.type === "tactile_status") {
@@ -172,6 +244,17 @@ export const useStudioStore = create<StudioState>((set) => ({
       set({ motorConnected: Boolean(event.connected) });
       return;
     }
+    if (event.type === "motor_commissioning") {
+      set({
+        motorCommissioning: {
+          phase: String(event.phase || "idle"),
+          message: String(event.message || ""),
+          running: Boolean(event.running),
+          result: (event.result as Record<string, unknown>) || null,
+        },
+      });
+      return;
+    }
     if (event.type === "motor_state") {
       const motor = (event.state as MotorState) || {};
       set((current) => ({
@@ -195,7 +278,26 @@ export const useStudioStore = create<StudioState>((set) => ({
       return;
     }
     if (event.type === "calibration_phase") {
-      set({ calibrationPhase: String(event.phase || "idle") });
+      const update: Partial<StudioState> = {
+        calibrationPhase: String(event.phase || "idle"),
+      };
+      if (event.record) update.calibrationRecord = event.record as CalibrationRecord;
+      set(update);
+      return;
+    }
+    if (event.type === "tactile_calibration_phase") {
+      const result = (event.result as Record<string, unknown>) || null;
+      const record = result?.record as TactileCalibrationRecord | undefined;
+      set({
+        tactileCalibration: {
+          phase: String(event.phase || "idle"),
+          message: String(event.message || ""),
+          running: Boolean(event.running),
+          progress: typeof event.progress === "number" ? event.progress : null,
+          result,
+        },
+        ...(record ? { tactileCalibrationRecord: record } : {}),
+      });
       return;
     }
     if (event.type === "speed_test_phase") {
@@ -217,7 +319,21 @@ export const useStudioStore = create<StudioState>((set) => ({
           : `${actionName[action] || action}失败：${String(event.message || "未知错误")}`,
       };
       const update: Partial<StudioState> = { toast: log };
-      if (action === "calibrate" && ok) update.calibrationPhase = "complete";
+      if (action === "commission_motor" && !ok) {
+        update.motorCommissioning = {
+          phase: "failed",
+          message: String(event.message || "未知错误"),
+          running: false,
+          result: null,
+        };
+      }
+      if (action === "calibrate" && ok) {
+        update.calibrationPhase = "complete";
+        const result = (event.result || {}) as Record<string, unknown>;
+        if (result.calibration_record) {
+          update.calibrationRecord = result.calibration_record as CalibrationRecord;
+        }
+      }
       if (action === "measure_speed" && ok && event.result) {
         update.speedResult = event.result as Record<string, number>;
         update.speedTestPhase = "complete";

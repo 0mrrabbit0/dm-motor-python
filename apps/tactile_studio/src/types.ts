@@ -40,6 +40,46 @@ export interface MotorState {
   parameters?: Record<string, number>;
 }
 
+export interface MotorRuntimeConfig {
+  canId: number;
+  masterId: number;
+}
+
+export interface MotorCommissioningState {
+  phase: string;
+  message: string;
+  running: boolean;
+  result: Record<string, unknown> | null;
+}
+
+export interface CalibrationRecord {
+  calibration_id: string | null;
+  created_at: string | null;
+  path: string;
+  mechanism: MechanismType | null;
+  can_id: number;
+  master_id: number;
+  adapter_serial: string | null;
+  legacy?: boolean;
+}
+
+export interface TactileCalibrationRecord {
+  calibration_id: string | null;
+  created_at: string | null;
+  path: string;
+  left_serial: string;
+  right_serial: string;
+  legacy?: boolean;
+}
+
+export interface TactileCalibrationState {
+  phase: string;
+  message: string;
+  running: boolean;
+  progress: number | null;
+  result: Record<string, unknown> | null;
+}
+
 export interface LogEntry {
   id: string;
   time: number;

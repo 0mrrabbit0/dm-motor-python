@@ -21,7 +21,14 @@ from pathlib import Path
 WINDOW_NAME = "DM Tactile Studio"
 DEFAULT_ADAPTER_SN = "14AA044B241402B10DDBDAFE448040BB"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CALIBRATION = REPOSITORY_ROOT / "gripper_calibration.json"
+LEGACY_CALIBRATION = REPOSITORY_ROOT / "gripper_calibration.json"
+LEGACY_TACTILE_CONTROL = REPOSITORY_ROOT / "tactile_control.json"
+DEFAULT_CALIBRATION_DIRECTORY = Path(
+    os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")
+) / "dm-gripper" / "calibrations" / "mechanical"
+DEFAULT_TACTILE_CALIBRATION_DIRECTORY = Path(
+    os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")
+) / "dm-gripper" / "calibrations" / "tactile"
 if (REPOSITORY_ROOT / "apps" / "tactile_studio").is_dir():
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
@@ -161,8 +168,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--calibration",
         type=Path,
-        default=DEFAULT_CALIBRATION,
-        help="gripper calibration JSON path",
+        help="explicit calibration JSON to load before the next Studio calibration",
+    )
+    parser.add_argument(
+        "--calibration-dir",
+        type=Path,
+        default=DEFAULT_CALIBRATION_DIRECTORY,
+        help="directory for immutable Studio mechanical-calibration records",
+    )
+    parser.add_argument(
+        "--tactile-control",
+        type=Path,
+        help="explicit tactile control JSON used as the next calibration template",
+    )
+    parser.add_argument(
+        "--tactile-calibration-dir",
+        type=Path,
+        default=DEFAULT_TACTILE_CALIBRATION_DIRECTORY,
+        help="directory for immutable Studio tactile-calibration records",
     )
     parser.add_argument(
         "--friction-model",
@@ -354,6 +377,33 @@ def _backend_config(args: argparse.Namespace):
         StudioBackendConfig,
     )
 
+    from dm_gripper.runtime.maintenance import (
+        MechanicalCalibrationArchive,
+        TactileCalibrationArchive,
+    )
+
+    calibration_directory = args.calibration_dir.expanduser().resolve()
+    if args.calibration is not None:
+        calibration_path = args.calibration.expanduser().resolve()
+    else:
+        calibration_path = MechanicalCalibrationArchive(
+            calibration_directory
+        ).resolve_active()
+        if calibration_path is None and LEGACY_CALIBRATION.is_file():
+            # Import the last pre-archive source-checkout calibration once.
+            # Every new Studio result is still written to the archive.
+            calibration_path = LEGACY_CALIBRATION.resolve()
+
+    tactile_calibration_directory = args.tactile_calibration_dir.expanduser().resolve()
+    if args.tactile_control is not None:
+        tactile_config_path = args.tactile_control.expanduser().resolve()
+    else:
+        tactile_config_path = TactileCalibrationArchive(
+            tactile_calibration_directory
+        ).resolve_active()
+        if tactile_config_path is None and LEGACY_TACTILE_CONTROL.is_file():
+            tactile_config_path = LEGACY_TACTILE_CONTROL.resolve()
+
     return StudioBackendConfig(
         history_seconds=args.history_seconds,
         record_directory=None if args.record is None else args.record.expanduser(),
@@ -362,7 +412,10 @@ def _backend_config(args: argparse.Namespace):
         adapter_serial=args.adapter_sn or None,
         can_id=args.can_id,
         master_id=args.master_id,
-        calibration_path=args.calibration.expanduser().resolve(),
+        calibration_path=calibration_path,
+        calibration_directory=calibration_directory,
+        tactile_config_path=tactile_config_path,
+        tactile_calibration_directory=tactile_calibration_directory,
         friction_path=(
             None
             if args.friction_model is None
@@ -440,10 +493,26 @@ def _desktop_backend_options(args: argparse.Namespace) -> list[str]:
             hex(args.can_id),
             "--master-id",
             hex(args.master_id),
-            "--calibration",
-            str(args.calibration.expanduser().resolve()),
+            "--calibration-dir",
+            str(args.calibration_dir.expanduser().resolve()),
+            "--tactile-calibration-dir",
+            str(args.tactile_calibration_dir.expanduser().resolve()),
         )
     )
+    if args.calibration is not None:
+        options.extend(
+            (
+                "--calibration",
+                str(args.calibration.expanduser().resolve()),
+            )
+        )
+    if args.tactile_control is not None:
+        options.extend(
+            (
+                "--tactile-control",
+                str(args.tactile_control.expanduser().resolve()),
+            )
+        )
     if args.friction_model is not None:
         options.extend(
             ("--friction-model", str(args.friction_model.expanduser().resolve()))

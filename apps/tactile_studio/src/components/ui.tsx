@@ -1,9 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import * as Select from "@radix-ui/react-select";
 import * as Slider from "@radix-ui/react-slider";
 import * as Switch from "@radix-ui/react-switch";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { X } from "@phosphor-icons/react";
+import { CaretDown, Check, X } from "@phosphor-icons/react";
+import { useId } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
 
 export const cx = (...classes: Array<string | false | null | undefined>) =>
@@ -65,9 +67,53 @@ export function Field({
       <span className="field__label">{label}</span>
       <span className="field__control">
         <input {...props} />
-        {suffix && <span>{suffix}</span>}
+        {suffix && <span className="field__suffix">{suffix}</span>}
       </span>
     </label>
+  );
+}
+
+export function SelectField({
+  label,
+  help,
+  value,
+  placeholder,
+  options,
+  disabled,
+  onValueChange,
+}: {
+  label: string;
+  help?: string;
+  value: string;
+  placeholder: string;
+  options: Array<{ value: string; label: string }>;
+  disabled?: boolean;
+  onValueChange: (value: string) => void;
+}) {
+  const labelId = useId();
+  return (
+    <div className="field">
+      <span className="field__label" id={labelId}>{label}</span>
+      <Select.Root value={value} disabled={disabled} onValueChange={onValueChange}>
+        <Select.Trigger className="field__control select-trigger" aria-labelledby={labelId}>
+          <Select.Value placeholder={placeholder} />
+          <Select.Icon asChild><CaretDown className="select-trigger__icon" size={14} weight="bold" /></Select.Icon>
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Content className="select-content" position="popper" sideOffset={6} collisionPadding={12}>
+            <Select.Viewport className="select-viewport">
+              {options.map((option) => (
+                <Select.Item className="select-item" value={option.value} key={option.value}>
+                  <Select.ItemText>{option.label}</Select.ItemText>
+                  <Select.ItemIndicator className="select-item__indicator"><Check size={14} weight="bold" /></Select.ItemIndicator>
+                </Select.Item>
+              ))}
+            </Select.Viewport>
+          </Select.Content>
+        </Select.Portal>
+      </Select.Root>
+      {help && <small className="field__help">{help}</small>}
+    </div>
   );
 }
 
@@ -159,6 +205,7 @@ export function Modal({
   description,
   children,
   footer,
+  dismissible = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -166,19 +213,33 @@ export function Modal({
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
+  dismissible?: boolean;
 }) {
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen || dismissible) onOpenChange(nextOpen);
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="modal-content">
+        <Dialog.Content
+          className="modal-content"
+          onEscapeKeyDown={(event) => {
+            if (!dismissible) event.preventDefault();
+          }}
+          onPointerDownOutside={(event) => {
+            if (!dismissible) event.preventDefault();
+          }}
+        >
           <div className="modal-head">
             <div>
               <Dialog.Title>{title}</Dialog.Title>
               {description && <Dialog.Description>{description}</Dialog.Description>}
             </div>
             <Dialog.Close asChild>
-              <IconButton label="关闭">
+              <IconButton label="关闭" disabled={!dismissible}>
                 <X size={18} weight="bold" />
               </IconButton>
             </Dialog.Close>

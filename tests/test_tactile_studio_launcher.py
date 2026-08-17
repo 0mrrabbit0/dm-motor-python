@@ -83,6 +83,9 @@ class TactileStudioLauncherTests(unittest.TestCase):
 
     def test_desktop_forwards_device_paths_without_mechanism_override(self):
         calibration = Path("/tmp/gripper_calibration.json")
+        calibration_directory = Path("/tmp/mechanical-calibrations")
+        tactile_control = Path("/tmp/tactile_control.json")
+        tactile_directory = Path("/tmp/tactile-calibrations")
         friction = Path("/tmp/gripper_friction.json")
         with mock.patch.object(
             sys,
@@ -91,6 +94,12 @@ class TactileStudioLauncherTests(unittest.TestCase):
                 "launch.py",
                 "--calibration",
                 str(calibration),
+                "--calibration-dir",
+                str(calibration_directory),
+                "--tactile-control",
+                str(tactile_control),
+                "--tactile-calibration-dir",
+                str(tactile_directory),
                 "--friction-model",
                 str(friction),
             ],
@@ -102,8 +111,20 @@ class TactileStudioLauncherTests(unittest.TestCase):
         self.assertNotIn("--mechanism", options)
         calibration_index = options.index("--calibration")
         friction_index = options.index("--friction-model")
+        calibration_directory_index = options.index("--calibration-dir")
+        tactile_control_index = options.index("--tactile-control")
+        tactile_directory_index = options.index("--tactile-calibration-dir")
         self.assertEqual(options[calibration_index + 1], str(calibration))
+        self.assertEqual(
+            options[calibration_directory_index + 1],
+            str(calibration_directory),
+        )
         self.assertEqual(options[friction_index + 1], str(friction))
+        self.assertEqual(options[tactile_control_index + 1], str(tactile_control))
+        self.assertEqual(
+            options[tactile_directory_index + 1],
+            str(tactile_directory),
+        )
 
     def test_desktop_runtime_is_xense_capable_for_in_app_direct_connect(self):
         with mock.patch.object(sys, "argv", ["launch.py"]):

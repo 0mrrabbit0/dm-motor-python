@@ -43,6 +43,47 @@ class _PermanentWriteFailure:
         )
 
 
+class _ParameterHardware:
+    def __init__(self, device, *, acknowledged_value=None, acknowledged_can_id=None):
+        self.device = device
+        self.acknowledged_value = acknowledged_value
+        self.acknowledged_can_id = acknowledged_can_id
+
+    def fdcanFrameSend(self, payload, can_id):
+        if can_id != 0x7FF or payload[2] not in (0x33, 0x55):
+            return
+        value = (
+            self.acknowledged_value
+            if self.acknowledged_value is not None
+            else payload[4] | (payload[5] << 8) | (payload[6] << 16) | (payload[7] << 24)
+        )
+        acknowledged_can_id = (
+            self.acknowledged_can_id
+            if self.acknowledged_can_id is not None
+            else payload[0] | (payload[1] << 8)
+        )
+
+        class Head:
+            id = 0x7FF
+
+        class Frame:
+            head = Head()
+            data = bytes(
+                [
+                    acknowledged_can_id & 0xFF,
+                    (acknowledged_can_id >> 8) & 0xFF,
+                    payload[2],
+                    payload[3],
+                    value & 0xFF,
+                    (value >> 8) & 0xFF,
+                    (value >> 16) & 0xFF,
+                    (value >> 24) & 0xFF,
+                ]
+            )
+
+        self.device._on_rx(Frame())
+
+
 class DmDeviceOpenTests(unittest.TestCase):
     def setUp(self):
         _FakeUsbClass.calls.clear()
@@ -134,6 +175,42 @@ class DmDeviceOpenTests(unittest.TestCase):
         self.assertIsNotNone(feedback)
         self.assertIsNotNone(received_s)
         self.assertGreaterEqual(received_s, before)
+
+    def test_parameter_read_waits_for_matching_acknowledgement(self):
+        device = motor_device.DmDevice()
+        device._hw = _ParameterHardware(device, acknowledged_value=9)
+
+        value = device.read_param_value(0x01, 35, timeout_s=0.05)
+
+        self.assertEqual(value, 9)
+
+    def test_parameter_write_rejects_mismatched_acknowledgement(self):
+        device = motor_device.DmDevice()
+        device._hw = _ParameterHardware(device, acknowledged_value=4)
+
+        with self.assertRaisesRegex(
+            motor_device.DmCommunicationError,
+            "write verification failed",
+        ):
+            device.write_param_verified(0x01, 35, 9, timeout_s=0.05)
+
+    def test_parameter_write_can_accept_acknowledgement_from_new_can_id(self):
+        device = motor_device.DmDevice()
+        device._hw = _ParameterHardware(
+            device,
+            acknowledged_value=3,
+            acknowledged_can_id=3,
+        )
+
+        value = device.write_param_verified(
+            0x01,
+            8,
+            3,
+            timeout_s=0.05,
+            acknowledgement_can_ids=(0x01, 0x03),
+        )
+
+        self.assertEqual(value, 3)
 
 
 if __name__ == "__main__":
