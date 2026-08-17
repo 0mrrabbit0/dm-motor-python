@@ -24,7 +24,7 @@
 ## 交付内容
 
 ```text
-dm-gripper-sdk-0.2.1/
+dm-gripper-sdk-0.2.1-tactile-gpu/
 ├── README.md
 ├── CHANGELOG.md
 ├── SHA256SUMS
@@ -34,7 +34,9 @@ dm-gripper-sdk-0.2.1/
 │   ├── dm-gripper-sdk_0.2.1_amd64.deb
 │   └── dm_gripper_sdk-0.2.1-cp310-cp310-linux_x86_64.whl
 ├── configs/
-│   └── tactile_control.template.json
+│   ├── tactile_control.template.json
+│   ├── gripper_calibration.json       # 部署时放入，不随包预置
+│   └── tactile_control.json           # 部署时放入，不随包预置
 ├── requirements/
 │   ├── tactile-runtime.lock
 │   └── tactile-system.lock
@@ -45,6 +47,8 @@ dm-gripper-sdk-0.2.1/
 ```
 
 交付包不包含项目源码、单元测试、台架辨识脚本、调试过程文件或 Tactile Studio 开发工程。安装器从千觉的正式 PyPI 发布包安装 XenseSDK，不修改或重新封装其内容。
+
+完成 Studio 标定后，把当前机械标定与双触觉标定分别复制为 `configs/gripper_calibration.json` 和 `configs/tactile_control.json`。这两个文件是设备部署数据；更换设备只更新 JSON，不需要重建 wheel、Debian 包或本交付包中的 SDK 二进制。
 
 ## 安装
 
@@ -134,15 +138,9 @@ sudo install -Dm644 /path/to/gripper_calibration.json \
 不使用系统目录时，也可设置 `DM_GRIPPER_CALIBRATION` 指向该文件。标定中的
 `mechanism` 会自动选择 `rack_and_pinion` 或 `lead_screw` 机构策略。
 
-触觉配置同样属于设备数据。交付包只包含未验证模板；使用
-`examples/06_tactile_force_calibration.py` 为实际左右传感器生成配置：
-
-```bash
-./run.sh examples/06_tactile_force_calibration.py \
-  --left LEFT_SENSOR_SERIAL \
-  --right RIGHT_SENSOR_SERIAL \
-  --output configs/tactile_control.json
-```
+触觉配置同样属于设备数据。使用 DM Tactile Studio 的“标定中心 → 双触觉标定”完成左右
+传感器绑定、无接触基线、法向响应和释放回零验证。将 Studio 显示的当前完整配置路径作为
+`connect_tactile(..., config_path=...)` 或后续触觉示例的 `--config` 参数。
 
 ## 快速开始
 

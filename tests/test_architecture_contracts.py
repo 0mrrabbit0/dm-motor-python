@@ -59,6 +59,31 @@ assert dm_gripper.Gripper is not None
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
+    def test_motor_driver_import_does_not_require_numpy(self):
+        code = """
+import builtins
+original_import = builtins.__import__
+def without_numpy(name, *args, **kwargs):
+    if name == 'numpy' or name.startswith('numpy.'):
+        raise ImportError('NumPy intentionally unavailable')
+    return original_import(name, *args, **kwargs)
+builtins.__import__ = without_numpy
+from dm_gripper.hal.motor.damiao import DmDevice, GripperController
+assert DmDevice is not None
+assert GripperController is not None
+"""
+        environment = dict(os.environ)
+        environment["PYTHONPATH"] = str(ROOT / "src")
+        completed = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
     def test_hal_is_grouped_by_interfaces_device_type_and_vendor(self):
         hal_root = ROOT / "src/dm_gripper/hal"
         packages = {
@@ -276,6 +301,33 @@ assert dm_gripper.Gripper is not None
             assembler,
         )
         self.assertIn("include_tactile_template = true", tactile_profile)
+
+    def test_delivery_profiles_declare_distinct_runtime_capabilities(self):
+        basic_profile = (ROOT / "packaging/profiles/basic.toml").read_text(
+            encoding="utf-8"
+        )
+        tactile_profile = (ROOT / "packaging/profiles/tactile-gpu.toml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('delivery_suffix = "-basic"', basic_profile)
+        self.assertIn('required_calibrations = ["mechanical"]', basic_profile)
+        self.assertIn("requires_tactile = false", basic_profile)
+        self.assertIn('delivery_suffix = "-tactile-gpu"', tactile_profile)
+        self.assertIn(
+            'required_calibrations = ["mechanical", "tactile"]',
+            tactile_profile,
+        )
+        self.assertIn("requires_tactile = true", tactile_profile)
+        self.assertIn("requires_gpu = true", tactile_profile)
+
+    def test_maintenance_modules_are_compiled_for_binary_delivery(self):
+        setup_script = (ROOT / "packaging/setup.py").read_text(encoding="utf-8")
+        for module in (
+            "dm_gripper.application.tactile_calibration",
+            "dm_gripper.hal.motor.damiao.commissioning",
+            "dm_gripper.infrastructure.config.calibration_archive",
+        ):
+            self.assertIn(f'"{module}"', setup_script)
 
     def test_device_profile_rejects_explicit_identity_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:

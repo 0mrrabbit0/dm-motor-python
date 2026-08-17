@@ -40,7 +40,29 @@ def load_profile(name: str) -> dict[str, Any]:
     path = ROOT / "packaging/profiles" / f"{name}.toml"
     if not path.is_file():
         raise SystemExit(f"unknown delivery profile: {name}")
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+    profile = tomllib.loads(path.read_text(encoding="utf-8"))
+    required_fields = {
+        "id",
+        "delivery_suffix",
+        "features",
+        "required_calibrations",
+        "requires_tactile",
+        "requires_gpu",
+    }
+    missing = sorted(required_fields.difference(profile))
+    if missing:
+        raise SystemExit(
+            f"invalid delivery profile {name}: missing {', '.join(missing)}"
+        )
+    if profile["requires_tactile"] != ("tactile" in profile["required_calibrations"]):
+        raise SystemExit(
+            f"invalid delivery profile {name}: tactile capability and calibration disagree"
+        )
+    if profile["requires_gpu"] and not profile["requires_tactile"]:
+        raise SystemExit(
+            f"invalid delivery profile {name}: GPU runtime requires the tactile variant"
+        )
+    return profile
 
 
 def required_artifacts(release_version: str) -> tuple[Path, Path]:
@@ -122,6 +144,12 @@ def _write_manifest(
         "schema_version": 1,
         "sdk_version": release_version,
         "profile": profile["id"],
+        "capabilities": {
+            "features": profile["features"],
+            "required_calibrations": profile["required_calibrations"],
+            "tactile": profile["requires_tactile"],
+            "gpu": profile["requires_gpu"],
+        },
         "built_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": _git_state(),
         "artifacts": {
@@ -160,7 +188,7 @@ def assemble(profile_name: str) -> tuple[Path, Path, Path]:
     with tempfile.TemporaryDirectory(prefix=f".{delivery_name}-", dir=DELIVERY_ROOT) as temp:
         stage = Path(temp) / delivery_name
         directories = ["packages", "examples"]
-        if profile.get("include_tactile_template"):
+        if profile.get("include_config_directory"):
             directories.append("configs")
         if profile.get("requirements"):
             directories.append("requirements")

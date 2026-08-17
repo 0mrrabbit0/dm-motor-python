@@ -51,8 +51,10 @@ def main():
         "dm_gripper.api.models",
         "dm_gripper.core.kinematics",
         "dm_gripper.hal.motor.damiao.controller",
+        "dm_gripper.hal.motor.damiao.commissioning",
         "dm_gripper.hal.motor.damiao.device",
         "dm_gripper.infrastructure.config.calibration",
+        "dm_gripper.infrastructure.config.calibration_archive",
         "dm_gripper.infrastructure.config.friction_model",
         "dm_gripper.infrastructure.config.json_store",
         "dm_gripper.core.control.friction",
@@ -69,6 +71,7 @@ def main():
                 "dm_gripper.core.control.perception",
                 "dm_gripper.presentation.stream_payload",
                 "dm_gripper.application.synchronization",
+                "dm_gripper.application.tactile_calibration",
             ]
         )
     for module_name in compiled_modules:

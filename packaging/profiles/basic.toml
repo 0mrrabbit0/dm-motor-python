@@ -2,7 +2,16 @@ id = "basic"
 delivery_suffix = "-basic"
 readme = "packaging/README.basic.delivery.md"
 docs = "packaging/basic_docs"
+include_config_directory = true
 include_tactile_template = false
+features = [
+    "position-control",
+    "torque-control",
+    "force-limited-position",
+]
+required_calibrations = ["mechanical"]
+requires_tactile = false
+requires_gpu = false
 requirements = []
 
 [[examples]]

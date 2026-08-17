@@ -1,9 +1,20 @@
 id = "tactile-gpu"
-delivery_suffix = ""
+delivery_suffix = "-tactile-gpu"
 readme = "packaging/README.delivery.md"
 changelog = "packaging/CHANGELOG.delivery.md"
 docs = "docs/api"
+include_config_directory = true
 include_tactile_template = true
+features = [
+    "position-control",
+    "torque-control",
+    "force-limited-position",
+    "tactile-force-control",
+    "slip-control",
+]
+required_calibrations = ["mechanical", "tactile"]
+requires_tactile = true
+requires_gpu = true
 requirements = [
     "requirements/tactile-runtime.lock",
     "requirements/tactile-system.lock",
@@ -40,10 +51,6 @@ source = "packaging/examples/03_monitor_state.py"
 [[examples]]
 name = "04_torque_control.py"
 source = "packaging/examples/04_torque_control.py"
-
-[[examples]]
-name = "06_tactile_force_calibration.py"
-source = "examples/09_tactile_force_calibration.py"
 
 [[examples]]
 name = "07_direct_tactile_force_grasp.py"

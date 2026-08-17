@@ -46,10 +46,6 @@ def main():
         shutil.copy2(ROOT / "packaging/README.delivery.md", doc_dir / "README.md")
         shutil.copy2(ROOT / "packaging/example_usage.py", example_dir / "basic.py")
         shutil.copy2(
-            ROOT / "examples/09_tactile_force_calibration.py",
-            example_dir / "tactile_force_calibration.py",
-        )
-        shutil.copy2(
             ROOT / "examples/10_direct_tactile_force_grasp.py",
             example_dir / "direct_tactile_force_grasp.py",
         )

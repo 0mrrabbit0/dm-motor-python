@@ -237,6 +237,10 @@ python packaging/assemble_delivery.py --profile basic
 python packaging/assemble_delivery.py --profile tactile-gpu
 ```
 
+产物名称明确区分为 `dm-gripper-sdk-<version>-basic`（无触觉）和
+`dm-gripper-sdk-<version>-tactile-gpu`（双千觉 GPU 触觉）。基础版只要求机械标定；触觉版
+同时要求机械标定和双触觉标定。真实设备 JSON 放入交付目录的 `configs/`，不进入 wheel。
+
 日常功能调试不需要也不应重新打包 SDK。
 
 ## 许可证与第三方组件

@@ -21,6 +21,7 @@ SDK 与电机标定已经解耦：wheel 和 Debian 包内不包含任何电机�
 dm-gripper-sdk-@SDK_VERSION@-basic/
 ├── README.md
 ├── SHA256SUMS
+├── configs/                 # 部署时放入机械标定，不内置设备数据
 ├── packages/
 │   ├── dm-gripper-sdk_@SDK_VERSION@_amd64.deb
 │   └── dm_gripper_sdk-@SDK_VERSION@-cp310-cp310-linux_x86_64.whl
@@ -58,6 +59,15 @@ python3.10 -m pip install --upgrade \
 ## 为电机配置标定
 
 每套电机与夹爪都必须在 Tactile Studio 的机械标定工作区生成自己的 `gripper_calibration.json`。文件必须声明 `schema_version: 1` 和机构类型 `rack_and_pinion` 或 `lead_screw`；将它作为设备配置保存，不要写回 SDK wheel。
+
+交付目录内运行示例时，可以把 Studio 选中的机械标定复制为稳定部署文件：
+
+```bash
+cp /path/to/calibrations/mechanical/<unique-id>.json \
+  configs/gripper_calibration.json
+```
+
+`configs/` 中的文件是部署数据，可以随设备更新；`packages/` 中的 wheel 和 Debian 包不需要重新构建。
 
 单夹爪程序推荐直接传路径：
 

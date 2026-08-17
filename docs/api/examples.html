@@ -22,10 +22,7 @@
 ./run.sh examples/04_torque_control.py</code></pre></div>
       </section>
 
-      <section id="calibration"><h2>触觉准备</h2><h3>06 · 触觉力校准</h3><p>只连接 Xense 设备，完成无接触零偏采集、法向响应检查并生成序列号绑定的配置；不会驱动 DM 电机。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/06_tactile_force_calibration.py \
-  --left LEFT_SENSOR_SERIAL \
-  --right RIGHT_SENSOR_SERIAL \
-  --output configs/tactile_control.json</code></pre></div><p>传感器已使用出厂 <code>ForceResultant</code> 标定时，无需 4000 N 或其他外部已知载荷。需要可溯源绝对力精度时再使用程序提供的已知载荷选项。</p></section>
+      <section id="calibration"><h2>触觉准备</h2><h3>Studio 双触觉标定</h3><p>在 DM Tactile Studio 的“标定中心 → 双触觉标定”中完成左右绑定、无接触基线、法向响应和释放回零验证。每次成功结果都会生成唯一完整配置，不会驱动 DM 电机。</p><p>运行下列触觉示例时，将 Studio 显示的当前配置路径传给 <code>--config</code>。传感器继续使用出厂 <code>ForceResultant</code> 牛顿尺度，无需 4000 N 或其他外部已知载荷。</p></section>
 
       <section id="force-grasp"><h2>连续恒力抓取</h2><h3>07 · 未知宽度恒力抓取</h3><p>自由空间快速闭合，接触后维持指定每指平均力。物体在夹持中形变或突然撤走时，控制器保持同一连续会话。程序默认从已验证配置读取左右序列号。</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>./run.sh examples/07_direct_tactile_force_grasp.py \
   --config configs/tactile_control.json \

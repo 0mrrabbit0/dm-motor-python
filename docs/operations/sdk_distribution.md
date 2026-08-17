@@ -116,10 +116,9 @@ with Gripper(adapter_sn=None) as gripper:
 [`direct_tactile_force_api.md`](../guides/direct_tactile_force_api.md)。Debian 包只负责基础 DM
 运行时；视触觉部署应使用项目提供的统一锁文件安装 Xense 依赖。
 
-首次使用触觉闭环前，通过 `examples/09_tactile_force_calibration.py` 完成千觉无接触校准和
-零偏采集，生成序列号绑定的配置。普通初始化无需外部已知载荷；法向响应自检通过可选的
-`--response-test` 开启，只有需要可溯源绝对力精度时才传入 `--known-force`。工具只打开
-Xense 设备，不连接或驱动 DM 电机。
+首次使用触觉闭环前，通过 DM Tactile Studio 的“标定中心 → 双触觉标定”完成千觉无接触
+校零、左右绑定、法向响应和释放回零验证，生成序列号绑定的唯一完整配置。普通初始化无需
+外部已知载荷，标定过程不连接或驱动 DM 电机。
 
 Xense 自标定完成且序列号匹配后即可使用
 `examples/10_direct_tactile_force_grasp.py`。新硬件的能力确认与小型 commissioning 流程
