@@ -8,13 +8,13 @@ build/
 .venv/
 node_modules/
 target/
-/studio/src-tauri/gen/
+/apps/tactile_studio/src-tauri/gen/
 
 # Locally extracted runtime libs (not redistributable)
 libs/
 
-# Vendor SDK binaries (tracked via git — do NOT ignore)
-# vendor/dm_device_sdk/
+# Third-party SDK binaries (tracked via git — do NOT ignore)
+# third_party/dm_device_sdk/
 
 # Editor
 .vscode/
@@ -26,6 +26,7 @@ docs/.obsidian/
 Thumbs.db
 diag_data/
 r0_runs/
+tweezer_debug_runs/
 gripper_calibration.json
 gripper_tuning.json
 tactile_control.json
