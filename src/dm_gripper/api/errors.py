@@ -1,6 +1,6 @@
 """Stable public exception types."""
 
-from dm_gripper.domain.control_models import (
+from dm_gripper.core.control_models import (
     TactileControlError,
     TactileControlErrorCode,
 )

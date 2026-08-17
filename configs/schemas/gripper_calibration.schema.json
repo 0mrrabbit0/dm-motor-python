@@ -3,9 +3,12 @@
   "$id": "urn:uptec:dm-gripper:schema:gripper-calibration:v1",
   "title": "DM gripper calibration",
   "type": "object",
-  "required": ["angle_close", "angle_open", "stroke_mm"],
+  "required": ["schema_version", "mechanism", "angle_close", "angle_open", "stroke_mm"],
   "properties": {
-    "schema_version": {"type": "integer", "minimum": 1},
+    "schema_version": {"const": 1},
+    "mechanism": {
+      "enum": ["rack_and_pinion", "lead_screw"]
+    },
     "device_id": {"type": "string", "minLength": 1},
     "motor": {
       "type": "object",

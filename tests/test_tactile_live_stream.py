@@ -10,13 +10,46 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from dm_tactile.live_stream import TactileStreamPublisher, TactileStreamSubscriber
+import numpy as np
+
+from dm_gripper.core.tactile_models import (
+    InferenceBackend,
+    TactileOutput,
+    TactileSample,
+)
+from dm_gripper.presentation.live_stream import (
+    TactileStreamPublisher,
+    TactileStreamSubscriber,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class TactileLiveStreamTests(unittest.TestCase):
+    def test_default_encoder_uses_the_presentation_payload(self):
+        sample = TactileSample(
+            sensor_id="LEFT",
+            frame_seq=7,
+            host_timestamp_ns=time.monotonic_ns(),
+            sensor_timestamp_s=None,
+            outputs={
+                TactileOutput.RECTIFY: np.zeros((8, 12, 3), dtype=np.uint8),
+                TactileOutput.FORCE_RESULTANT: np.asarray(
+                    (0.0, 0.0, 0.4, 0.0, 0.0, 0.0), dtype=np.float32
+                ),
+            },
+            inference_backend=InferenceBackend.CUDA,
+        )
+
+        payloads = TactileStreamPublisher()._encode_samples(
+            (sample,), {"LEFT": 30.0}, "rectify"
+        )
+
+        self.assertEqual(payloads[0]["sensor_id"], "LEFT")
+        self.assertEqual(payloads[0]["frame_seq"], 7)
+        self.assertTrue(payloads[0]["images"]["rectify"].startswith("data:image/jpeg"))
+
     def test_observer_receives_frames_without_opening_a_tactile_source(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tactile.sock"
@@ -138,7 +171,7 @@ class TactileLiveStreamTests(unittest.TestCase):
                 publisher.close()
                 producer.join(timeout=1.0)
 
-    def test_viewer_backend_relays_an_existing_program_stream(self):
+    def test_studio_backend_relays_an_existing_program_stream(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tactile.sock"
 
@@ -172,7 +205,7 @@ class TactileLiveStreamTests(unittest.TestCase):
             process = subprocess.Popen(
                 (
                     sys.executable,
-                    str(ROOT / "examples/07_tactile_viewer.py"),
+                    str(ROOT / "apps/tactile_studio/launch.py"),
                     "--backend",
                     "--observe",
                 ),

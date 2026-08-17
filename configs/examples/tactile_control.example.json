@@ -22,19 +22,10 @@
     "depth_sign": 1.0,
     "depth_scale_mm_per_raw": 1.0
   },
-  "controller": {
-    "verified_max_close_speed_pct_s": 20.0,
+  "runtime": {
     "verified_max_force_n": 4.0,
-    "admittance_mass": 0.005,
-    "admittance_damping": 0.07,
-    "admittance_stiffness_n_per_pct": 0.25,
-    "admittance_max_displacement_pct": 8.0,
-    "force_integral_gain_pct_s_per_n": 6.0,
-    "force_integral_max_speed_pct_s": 6.0,
-    "minimum_opening_pct": 2.0,
     "max_tactile_age_ms": 100.0,
-    "max_pair_delta_ms": 35.0,
-    "max_penetration_mm": 3.0
+    "max_pair_delta_ms": 35.0
   },
   "direct_force": {
     "admittance_mass": 0.05,

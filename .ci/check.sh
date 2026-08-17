@@ -8,8 +8,10 @@ cd "${project_root}"
 export PYTHONPATH="${project_root}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
 "${python_bin}" -m pytest -q
-"${python_bin}" -m compileall -q src scripts examples packaging
+"${python_bin}" -m compileall -q \
+    src scripts examples packaging apps/tactile_studio/backend
 
 if "${python_bin}" -c 'import ruff' >/dev/null 2>&1; then
-    "${python_bin}" -m ruff check src tests scripts packaging
+    "${python_bin}" -m ruff check \
+        src tests scripts examples packaging apps/tactile_studio/backend
 fi

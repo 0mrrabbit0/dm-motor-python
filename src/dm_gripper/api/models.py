@@ -1,11 +1,10 @@
 """Stable public result and state models."""
 
-from dm_gripper.domain.control_models import (
+from dm_gripper.core.control_models import (
     DirectForcePhase,
     ForceGraspResult,
     TactileControlState,
     TactileFailurePolicy,
-    TactileGraspResult,
 )
 
 __all__ = [
@@ -13,5 +12,4 @@ __all__ = [
     "ForceGraspResult",
     "TactileControlState",
     "TactileFailurePolicy",
-    "TactileGraspResult",
 ]

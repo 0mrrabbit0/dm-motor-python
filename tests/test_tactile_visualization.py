@@ -2,8 +2,13 @@ import unittest
 
 import numpy as np
 
-from dm_tactile import MockTactileSensor, TactileOutput
-from dm_tactile.visualization import FrameRateMeter, ResultantHistory, render_dashboard
+from apps.tactile_studio.backend.dm_gripper_studio.simulation import SimulatedTactileSensor
+from dm_gripper.core.tactile_models import TactileOutput
+from dm_gripper.presentation.visualization import (
+    FrameRateMeter,
+    ResultantHistory,
+    render_dashboard,
+)
 
 
 class TactileVisualizationTests(unittest.TestCase):
@@ -17,7 +22,7 @@ class TactileVisualizationTests(unittest.TestCase):
         self.assertAlmostEqual(fps, 20.0)
 
     def test_raw_dashboard_has_stable_shape(self):
-        with MockTactileSensor("LEFT") as sensor:
+        with SimulatedTactileSensor("LEFT") as sensor:
             sample = sensor.read()
 
         dashboard = render_dashboard([sample], fps_by_sensor={"LEFT": 30.0})
@@ -34,9 +39,9 @@ class TactileVisualizationTests(unittest.TestCase):
             TactileOutput.FORCE: lambda *_: np.ones((4, 7, 3), dtype=np.float32),
             TactileOutput.FORCE_RESULTANT: lambda *_: np.arange(6, dtype=np.float32),
         }
-        with MockTactileSensor("LEFT", output_factories=factories) as left:
+        with SimulatedTactileSensor("LEFT", output_factories=factories) as left:
             left_sample = left.read()
-        with MockTactileSensor("RIGHT", output_factories=factories) as right:
+        with SimulatedTactileSensor("RIGHT", output_factories=factories) as right:
             right_sample = right.read()
 
         histories = {"LEFT": ResultantHistory(), "RIGHT": ResultantHistory()}
@@ -57,7 +62,7 @@ class TactileVisualizationTests(unittest.TestCase):
             TactileOutput.FORCE_RESULTANT: lambda frame_seq, _: np.arange(6, dtype=np.float32)
             + frame_seq,
         }
-        with MockTactileSensor(
+        with SimulatedTactileSensor(
             "LEFT",
             output_factories=factories,
             sensor_timestamp_step_s=0.6,
@@ -73,7 +78,7 @@ class TactileVisualizationTests(unittest.TestCase):
 
     def test_resultant_history_ignores_samples_without_resultant(self):
         history = ResultantHistory()
-        with MockTactileSensor("LEFT") as sensor:
+        with SimulatedTactileSensor("LEFT") as sensor:
             self.assertFalse(history.update(sensor.read()))
         self.assertEqual(history.sample_count, 0)
 

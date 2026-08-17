@@ -1,4 +1,4 @@
-"""Public API for the DM rack-and-pinion gripper SDK."""
+"""Public API for DM rack-and-pinion and lead-screw parallel grippers."""
 
 from importlib import import_module
 
@@ -8,32 +8,32 @@ from dm_gripper.api import (
     DirectForcePhase,
     ForceGraspResult,
     Gripper,
+    HardwareConfig,
+    MechanismType,
     SlipControlConfig,
     TactileControlError,
     TactileControlErrorCode,
     TactileControlState,
     TactileFailurePolicy,
-    TactileGraspResult,
 )
 
 from ._version import __version__
 
 _LAZY_TACTILE_EXPORTS = {
-    "DualXenseReader": ("dm_gripper.adapters.xense.sensor", "DualXenseReader"),
-    "MockTactileSensor": ("dm_gripper.adapters.tactile.mock", "MockTactileSensor"),
+    "DualXenseReader": ("dm_gripper.hal.tactile.xense.sensor", "DualXenseReader"),
     "SynchronizedTactileReader": (
         "dm_gripper.application.synchronization",
         "SynchronizedTactileReader",
     ),
-    "TactileOutput": ("dm_gripper.domain.tactile_models", "TactileOutput"),
-    "TactileError": ("dm_gripper.domain.errors", "TactileError"),
+    "TactileOutput": ("dm_gripper.core.tactile_models", "TactileOutput"),
+    "TactileError": ("dm_gripper.core.errors", "TactileError"),
     "TactileRecorder": ("dm_gripper.application.recording", "TactileRecorder"),
     "TactileReplay": ("dm_gripper.application.recording", "TactileReplay"),
     "TactileSystemConfig": (
-        "dm_gripper.domain.control_models",
+        "dm_gripper.core.control_models",
         "TactileSystemConfig",
     ),
-    "XenseSensor": ("dm_gripper.adapters.xense.sensor", "XenseSensor"),
+    "XenseSensor": ("dm_gripper.hal.tactile.xense.sensor", "XenseSensor"),
 }
 
 
@@ -54,14 +54,14 @@ __all__ = [
     "AdmittanceProfile",
     "DirectForcePhase",
     "ForceGraspResult",
+    "HardwareConfig",
+    "MechanismType",
     "SlipControlConfig",
     "TactileFailurePolicy",
     "TactileControlError",
     "TactileControlErrorCode",
     "TactileControlState",
-    "TactileGraspResult",
     "DualXenseReader",
-    "MockTactileSensor",
     "SynchronizedTactileReader",
     "TactileOutput",
     "TactileError",

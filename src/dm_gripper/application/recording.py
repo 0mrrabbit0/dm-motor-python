@@ -10,8 +10,8 @@ from typing import Any
 
 import numpy as np
 
-from dm_gripper.domain.errors import TactileErrorCode, TactileRecordingError
-from dm_gripper.domain.tactile_models import (
+from dm_gripper.core.errors import TactileErrorCode, TactileRecordingError
+from dm_gripper.core.tactile_models import (
     InferenceBackend,
     TactileDeviceState,
     TactileHealth,

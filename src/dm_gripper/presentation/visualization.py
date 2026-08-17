@@ -1,7 +1,7 @@
 """OpenCV rendering helpers for tactile samples.
 
 The functions in this module are intentionally independent of live hardware so
-the dashboard can be tested with mock sensors and recordings.
+the dashboard can be tested with Studio simulation and recorded samples.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 import cv2
 import numpy as np
 
-from dm_gripper.domain.tactile_models import TactileOutput, TactileSample
+from dm_gripper.core.tactile_models import TactileOutput, TactileSample
 
 
 _BACKGROUND = (20, 23, 28)

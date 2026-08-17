@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "mechanism": "rack_and_pinion",
   "device_id": "REPLACE_WITH_GRIPPER_ID",
   "motor": {
     "serial_number": "REPLACE_WITH_MOTOR_SERIAL",

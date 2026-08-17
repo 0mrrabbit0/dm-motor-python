@@ -46,7 +46,7 @@ def parse_args() -> argparse.Namespace:
         default=str(_LIVE_CALIBRATION) if _LIVE_CALIBRATION.is_file() else None,
         help=(
             "gripper calibration JSON; a source checkout defaults to the live "
-            "file written by examples/gripper_demo.py"
+            "file written by Tactile Studio mechanical calibration"
         ),
     )
     parser.add_argument("--force", type=float, default=0.3, help="mean force per finger, N")
@@ -130,7 +130,7 @@ def main() -> None:
                 imbalance_n = abs(result.left_force_n - result.right_force_n)
                 force_error_n = args.force - result.actual_force_n
                 if result.actual_force_n < (
-                    args.force - config.controller.force_tolerance_n
+                    args.force - config.runtime.force_tolerance_n
                 ):
                     diagnosis = "target_force_not_reached"
                 else:

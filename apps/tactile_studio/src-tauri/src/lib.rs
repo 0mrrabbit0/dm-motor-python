@@ -1,8 +1,7 @@
 use base64::prelude::*;
 use serde_json::{json, Value};
 use std::{
-    env,
-    fs,
+    env, fs,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
@@ -27,9 +26,10 @@ struct BackendRuntime {
 struct BackendState(Mutex<BackendRuntime>);
 
 fn repository_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap_or_else(|_| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-    })
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."))
 }
 
 fn append_python_path(command: &mut Command, root: &Path) {
@@ -84,7 +84,7 @@ fn spawn_backend(
     }
 
     let root = repository_root();
-    let script = root.join("examples/07_tactile_viewer.py");
+    let script = root.join("apps/tactile_studio/launch.py");
     let python = env::var("DM_TACTILE_STUDIO_PYTHON").unwrap_or_else(|_| "python3".into());
     let configured = if guard.initial_options_consumed {
         Vec::new()
@@ -108,9 +108,9 @@ fn spawn_backend(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     append_python_path(&mut command, &root);
-    let mut child = command.spawn().map_err(|error| {
-        format!("无法启动 Python 硬件引擎 ({python}): {error}")
-    })?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("无法启动 Python 硬件引擎 ({python}): {error}"))?;
     let stdin = child.stdin.take().ok_or("无法连接 Python 标准输入")?;
     let stdout = child.stdout.take().ok_or("无法连接 Python 标准输出")?;
     let stderr = child.stderr.take().ok_or("无法连接 Python 错误输出")?;
@@ -140,13 +140,16 @@ fn send_backend(state: State<'_, BackendState>, command: Value) -> Result<(), St
     let process = guard.process.as_mut().ok_or("Python 硬件引擎尚未运行")?;
     let line = serde_json::to_string(&command).map_err(|error| error.to_string())?;
     writeln!(process.stdin, "{line}").map_err(|error| format!("发送命令失败: {error}"))?;
-    process.stdin.flush().map_err(|error| format!("刷新命令失败: {error}"))
+    process
+        .stdin
+        .flush()
+        .map_err(|error| format!("刷新命令失败: {error}"))
 }
 
 #[tauri::command]
 fn scan_tactile_sensors() -> Result<Value, String> {
     let root = repository_root();
-    let script = root.join("examples/07_tactile_viewer.py");
+    let script = root.join("apps/tactile_studio/launch.py");
     let python = env::var("DM_TACTILE_STUDIO_PYTHON").unwrap_or_else(|_| "python3".into());
     let mut command = Command::new(&python);
     command
@@ -220,7 +223,9 @@ fn save_snapshot(data_url: String) -> Result<String, String> {
         .split_once(',')
         .map(|(_, body)| body)
         .ok_or("截图数据格式无效")?;
-    let bytes = BASE64_STANDARD.decode(encoded).map_err(|error| error.to_string())?;
+    let bytes = BASE64_STANDARD
+        .decode(encoded)
+        .map_err(|error| error.to_string())?;
     let root = repository_root();
     let directory = root.join("diag_data/tactile_screenshots");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;

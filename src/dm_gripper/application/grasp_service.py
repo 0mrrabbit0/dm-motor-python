@@ -1,4 +1,4 @@
-"""Threaded orchestration of two tactile sources and one DM motor controller."""
+"""Threaded orchestration of two tactile sensors and one gripper actuator."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import warnings
 from dataclasses import replace
 from typing import Any, Callable
 
-from dm_gripper.domain.control_models import (
+from dm_gripper.core.control_models import (
     AdmittanceConfig,
     DirectForceGraspCommand,
     DirectForcePhase,
@@ -19,15 +19,12 @@ from dm_gripper.domain.control_models import (
     TactileControlErrorCode,
     TactileControlLifecycle,
     TactileControlState,
-    TactileGraspCommand,
-    TactileGraspResult,
     TactileSystemConfig,
 )
-from dm_gripper.domain.control.continuous import ContinuousTactileController
-from dm_gripper.domain.control.direct_force import DirectForceController
-from dm_gripper.domain.control.perception import TactileObservationFilter
-from dm_gripper.ports.motor import MotorControllerPort
-from dm_gripper.ports.tactile import TactileSource
+from dm_gripper.core.control.direct_force import DirectForceController
+from dm_gripper.core.control.perception import TactileObservationFilter
+from dm_gripper.hal.interfaces.gripper_actuator import GripperActuatorPort
+from dm_gripper.hal.interfaces.tactile_sensor import TactileSensorPort
 from .synchronization import SynchronizedTactileReader
 
 
@@ -36,9 +33,9 @@ class TactileGraspService:
 
     def __init__(
         self,
-        motor_controller: MotorControllerPort,
-        left_source: TactileSource,
-        right_source: TactileSource,
+        motor_controller: GripperActuatorPort,
+        left_source: TactileSensorPort,
+        right_source: TactileSensorPort,
         config: TactileSystemConfig,
         *,
         monotonic: Callable[[], float] = time.monotonic,
@@ -69,25 +66,23 @@ class TactileGraspService:
         self._reader = SynchronizedTactileReader(
             left_source,
             right_source,
-            max_pair_delta_ms=config.controller.max_pair_delta_ms,
+            max_pair_delta_ms=config.runtime.max_pair_delta_ms,
             monotonic=monotonic,
         )
-        self._controller = ContinuousTactileController(config.controller)
         self._direct_controller = DirectForceController(
-            config.direct_force, config.controller
+            config.direct_force, config.runtime
         )
-        self._left_filter = TactileObservationFilter(config.left, config.controller)
-        self._right_filter = TactileObservationFilter(config.right, config.controller)
+        self._left_filter = TactileObservationFilter(config.left, config.runtime)
+        self._right_filter = TactileObservationFilter(config.right, config.runtime)
         self._lock = threading.RLock()
         self._condition = threading.Condition(self._lock)
         self._running = False
         self._thread: threading.Thread | None = None
         self._command_started_s: float | None = None
-        self._command: TactileGraspCommand | None = None
         self._direct_command: DirectForceGraspCommand | None = None
-        self._result: TactileGraspResult | ForceGraspResult | None = None
+        self._result: ForceGraspResult | None = None
         self._release_target_pct: float | None = None
-        self._release_speed_pct_s = config.controller.max_open_speed_pct_s
+        self._release_speed_pct_s = config.runtime.max_open_speed_pct_s
         self._release_force_reference_n = 0.0
         self._release_position_commanded = False
         self._release_deadline_s: float | None = None
@@ -130,12 +125,12 @@ class TactileGraspService:
                 self._stream_publisher.start()
             except Exception as exc:
                 # Observation is deliberately non-critical: failure to create
-                # the local viewer socket must never prevent force control.
+                # the local Studio socket must never prevent force control.
                 self._stream_error = str(exc) or type(exc).__name__
                 self._stream_publisher.close()
                 self._stream_publisher = None
                 warnings.warn(
-                    f"tactile viewer stream is unavailable: {self._stream_error}",
+                    f"tactile Studio stream is unavailable: {self._stream_error}",
                     RuntimeWarning,
                     stacklevel=2,
                 )
@@ -163,70 +158,6 @@ class TactileGraspService:
                 fault = self._state.fault or "timed out waiting for the first paired tactile frame"
                 raise TactileControlError(TactileControlErrorCode.SENSOR_TIMEOUT, fault)
 
-    def start_grasp(self, command: TactileGraspCommand) -> None:
-        now_s = self._monotonic()
-        with self._lock:
-            if not self._running:
-                raise TactileControlError(
-                    TactileControlErrorCode.NOT_CONNECTED,
-                    "connect tactile sensors before starting a tactile grasp",
-                )
-            if (
-                self._controller.active
-                or self._direct_controller.active
-                or self._release_target_pct is not None
-            ):
-                raise TactileControlError(
-                    TactileControlErrorCode.ALREADY_ACTIVE,
-                    "a tactile grasp or release is already active",
-                )
-            if self._last_pair_time_s is None:
-                raise TactileControlError(
-                    TactileControlErrorCode.SENSOR_TIMEOUT,
-                    "no valid paired tactile frame has been received yet",
-                )
-            if (
-                now_s - self._last_pair_time_s
-                > self.config.controller.max_tactile_age_ms / 1_000.0
-            ):
-                raise TactileControlError(
-                    TactileControlErrorCode.SENSOR_TIMEOUT,
-                    "latest paired tactile frame is stale",
-                )
-            motor_state = self._motor.get_state()
-            opening = motor_state.get("opening_pct")
-            if opening is None or not math.isfinite(opening):
-                raise TactileControlError(
-                    TactileControlErrorCode.MOTOR_FAULT,
-                    "motor opening feedback is unavailable",
-                )
-            assert self._last_control_time_s is not None
-            self._controller.start(
-                command,
-                actual_opening_pct=opening,
-                now_s=self._last_control_time_s,
-            )
-            self._command = command
-            self._command_started_s = now_s
-            self._result = None
-            self._release_target_pct = None
-            self._state = replace(
-                self._state,
-                lifecycle=TactileControlLifecycle.ACTIVE,
-                active=True,
-                target_opening_pct=command.target_opening_pct,
-                target_force_n=command.target_force_n,
-                adaptive_force_n=command.target_force_n,
-                max_force_n=command.max_force_n,
-                elastic_displacement_pct=0.0,
-                elastic_velocity_pct_s=0.0,
-                force_integral_velocity_pct_s=0.0,
-                fault=None,
-                control_kind="admittance",
-                terminal_reason=None,
-            )
-            self._condition.notify_all()
-
     def start_force_grasp(self, command: DirectForceGraspCommand) -> None:
         """Start continuous unknown-width tactile admittance control."""
         now_s = self._monotonic()
@@ -237,8 +168,7 @@ class TactileGraspService:
                     "connect tactile sensors before starting a force grasp",
                 )
             if (
-                self._controller.active
-                or self._direct_controller.active
+                self._direct_controller.active
                 or self._release_target_pct is not None
             ):
                 raise TactileControlError(
@@ -252,7 +182,7 @@ class TactileGraspService:
                 )
             if (
                 now_s - self._last_pair_time_s
-                > self.config.controller.max_tactile_age_ms / 1_000.0
+                > self.config.runtime.max_tactile_age_ms / 1_000.0
             ):
                 raise TactileControlError(
                     TactileControlErrorCode.SENSOR_TIMEOUT,
@@ -265,17 +195,12 @@ class TactileGraspService:
                     TactileControlErrorCode.MOTOR_FAULT,
                     "motor opening feedback is unavailable",
                 )
-            previous_close_torque = float(
-                motor_state.get("closing_torque") or 0.0
-            )
             self._direct_controller.start(
                 command,
                 actual_opening_pct=opening,
                 now_s=self._last_control_time_s,
-                previous_close_torque_nm=previous_close_torque,
             )
             self._direct_command = command
-            self._command = None
             self._command_started_s = now_s
             self._result = None
             self._release_target_pct = None
@@ -283,10 +208,8 @@ class TactileGraspService:
                 self._state,
                 lifecycle=TactileControlLifecycle.ACTIVE,
                 active=True,
-                target_opening_pct=None,
                 target_force_n=command.target_force_n,
                 adaptive_force_n=command.target_force_n,
-                max_force_n=None,
                 close_speed_pct_s=0.0,
                 direct_force_phase=DirectForcePhase.CONTINUOUS,
                 torque_command_nm=0.0,
@@ -296,7 +219,6 @@ class TactileGraspService:
                 contact_cycle=0,
                 control_kind="continuous_admittance",
                 force_reached=False,
-                position_reached=False,
                 fault=None,
                 terminal_reason=None,
             )
@@ -304,7 +226,7 @@ class TactileGraspService:
 
     def wait_for_result(
         self, timeout_s: float | None = None
-    ) -> TactileGraspResult | ForceGraspResult:
+    ) -> ForceGraspResult:
         with self._condition:
             if self._command_started_s is None and self._result is None:
                 raise TactileControlError(
@@ -323,31 +245,20 @@ class TactileGraspService:
                 self._condition.wait(wait_slice_s)
             return self._result
 
-    def set_force(self, target_force_n: float, max_force_n: float | None = None) -> None:
+    def set_force(self, target_force_n: float) -> None:
         with self._lock:
             if self._state.lifecycle != TactileControlLifecycle.ACTIVE:
                 raise TactileControlError(
                     TactileControlErrorCode.CONTROL_FAULT,
                     "no active tactile grasp",
                 )
-            if self._direct_controller.active:
-                self._direct_controller.set_force(target_force_n)
-                direct_command = self._direct_controller.command
-                assert direct_command is not None
-                self._direct_command = direct_command
-                target = direct_command.target_force_n
-                maximum = None
-            else:
-                self._controller.set_force(target_force_n, max_force_n)
-                command = self._controller.command
-                assert command is not None
-                self._command = command
-                target = command.target_force_n
-                maximum = command.max_force_n
+            self._direct_controller.set_force(target_force_n)
+            direct_command = self._direct_controller.command
+            assert direct_command is not None
+            self._direct_command = direct_command
             self._state = replace(
                 self._state,
-                target_force_n=target,
-                max_force_n=maximum,
+                target_force_n=direct_command.target_force_n,
             )
 
     def get_admittance_config(self) -> AdmittanceConfig:
@@ -363,8 +274,7 @@ class TactileGraspService:
             raise TypeError("config must be an AdmittanceConfig")
         with self._lock:
             if (
-                self._controller.active
-                or self._direct_controller.active
+                self._direct_controller.active
                 or self._release_target_pct is not None
             ):
                 raise TactileControlError(
@@ -391,8 +301,7 @@ class TactileGraspService:
             raise TypeError("config must be a SlipControlConfig")
         with self._lock:
             if (
-                self._controller.active
-                or self._direct_controller.active
+                self._direct_controller.active
                 or self._release_target_pct is not None
             ):
                 raise TactileControlError(
@@ -409,10 +318,10 @@ class TactileGraspService:
             raise ValueError("open_to_pct must be finite and in [0, 100]")
         if not math.isfinite(max_open_speed_pct_s) or max_open_speed_pct_s <= 0:
             raise ValueError("max_open_speed_pct_s must be positive and finite")
-        if max_open_speed_pct_s > self.config.controller.max_open_speed_pct_s:
+        if max_open_speed_pct_s > self.config.runtime.max_open_speed_pct_s:
             raise ValueError(
                 "max_open_speed_pct_s exceeds the configured limit "
-                f"{self.config.controller.max_open_speed_pct_s:.3f}%/s"
+                f"{self.config.runtime.max_open_speed_pct_s:.3f}%/s"
             )
         motor_state = self._motor.get_state()
         current_opening = motor_state.get("opening_pct")
@@ -421,10 +330,10 @@ class TactileGraspService:
                 TactileControlErrorCode.MOTOR_FAULT,
                 "motor opening feedback is unavailable",
             )
-        if open_to_pct < current_opening - self.config.controller.position_tolerance_pct:
+        if open_to_pct < current_opening - self.config.runtime.position_tolerance_pct:
             raise ValueError(
-                "release_tactile may only increase opening; use grasp_tactile or "
-                "set_position for a closing command"
+                "release_force may only increase opening; use grasp_force or "
+                "set_position for closing"
             )
         with self._lock:
             if not self._running:
@@ -438,7 +347,7 @@ class TactileGraspService:
             self._release_position_commanded = False
             force_ramp_time_s = (
                 self._release_force_reference_n
-                / self.config.controller.release_force_ramp_n_s
+                / self.config.runtime.release_force_ramp_n_s
             )
             position_time_s = abs(open_to_pct - current_opening) / max_open_speed_pct_s
             self._release_deadline_s = self._monotonic() + max(
@@ -447,19 +356,13 @@ class TactileGraspService:
             )
             self._last_release_control_time_s = self._last_control_time_s
             self._cancel_pending_result("released", actual_opening_pct=self._state.actual_opening_pct)
-            self._controller.stop()
             self._direct_controller.stop()
-            self._command = None
             self._direct_command = None
             self._command_started_s = None
             self._state = replace(
                 self._state,
                 lifecycle=TactileControlLifecycle.RELEASING,
                 active=False,
-                target_opening_pct=open_to_pct,
-                elastic_displacement_pct=0.0,
-                elastic_velocity_pct_s=0.0,
-                force_integral_velocity_pct_s=0.0,
             )
             self._condition.notify_all()
 
@@ -470,9 +373,7 @@ class TactileGraspService:
                 "continuous_admittance",
             }
             self._cancel_pending_result(reason, actual_opening_pct=self._state.actual_opening_pct)
-            self._controller.stop()
             self._direct_controller.stop()
-            self._command = None
             self._direct_command = None
             self._command_started_s = None
             self._release_target_pct = None
@@ -484,9 +385,6 @@ class TactileGraspService:
                 lifecycle=TactileControlLifecycle.DISABLED,
                 active=False,
                 close_speed_pct_s=0.0,
-                elastic_displacement_pct=0.0,
-                elastic_velocity_pct_s=0.0,
-                force_integral_velocity_pct_s=0.0,
                 fault=None,
                 direct_force_phase=(
                     DirectForcePhase.STOPPED
@@ -520,7 +418,7 @@ class TactileGraspService:
                     # bounded second-frame window is open.
                     timeout_s=(
                         2.0
-                        * self.config.controller.max_tactile_age_ms
+                        * self.config.runtime.max_tactile_age_ms
                         / 1_000.0
                     )
                 )
@@ -529,7 +427,7 @@ class TactileGraspService:
                 now_s = self._monotonic()
                 control_time_s = self._control_timestamp_s(left_sample, right_sample)
                 pair_delta_ms = self._pair_delta_ms(left_sample, right_sample)
-                if pair_delta_ms > self.config.controller.max_pair_delta_ms:
+                if pair_delta_ms > self.config.runtime.max_pair_delta_ms:
                     raise TactileControlError(
                         TactileControlErrorCode.SENSOR_DESYNC,
                         f"tactile pair delta {pair_delta_ms:.1f} ms exceeds limit",
@@ -539,7 +437,7 @@ class TactileGraspService:
                     0.0,
                     (self._monotonic_ns() - latest_host_ns) / 1_000_000.0,
                 )
-                if tactile_age_ms > self.config.controller.max_tactile_age_ms:
+                if tactile_age_ms > self.config.runtime.max_tactile_age_ms:
                     raise TactileControlError(
                         TactileControlErrorCode.SENSOR_TIMEOUT,
                         f"tactile data age {tactile_age_ms:.1f} ms exceeds limit",
@@ -608,7 +506,6 @@ class TactileGraspService:
         )
 
         with self._lock:
-            command = self._command
             direct_command = self._direct_command
             lifecycle = self._state.lifecycle
             started_s = self._command_started_s
@@ -636,7 +533,7 @@ class TactileGraspService:
                 kp=self.config.direct_force.motor_kp,
                 kd=self.config.direct_force.motor_kd,
                 torque_limit_nm=output.motor_torque_limit_nm,
-                timeout_s=self.config.controller.motor_reference_timeout_s,
+                timeout_s=self.config.runtime.motor_reference_timeout_s,
             )
 
             with self._lock:
@@ -665,7 +562,6 @@ class TactileGraspService:
                     pair_delta_ms=pair_delta_ms,
                     constraint_active=output.constraint_active,
                     force_reached=output.force_reached,
-                    position_reached=False,
                     direct_force_phase=output.phase,
                     torque_command_nm=0.0,
                     motor_torque_limit_nm=(
@@ -708,107 +604,6 @@ class TactileGraspService:
                 )
                 self.stop("timeout")
 
-        elif lifecycle == TactileControlLifecycle.ACTIVE and command is not None:
-            output = self._controller.update(
-                left,
-                right,
-                actual_opening_pct=opening,
-                now_s=control_time_s,
-            )
-            self._motor.set_tactile_reference(
-                output.reference_opening_pct,
-                output.close_speed_pct_s,
-                kp=self.config.controller.motor_kp,
-                kd=self.config.controller.motor_kd,
-                timeout_s=self.config.controller.motor_reference_timeout_s,
-            )
-            with self._lock:
-                self._state = replace(
-                    self._state,
-                    actual_opening_pct=opening,
-                    actual_opening_mm=opening_mm,
-                    close_speed_pct_s=output.close_speed_pct_s,
-                    control_force_n=output.control_force_n,
-                    left_force_n=left.normal_force_n,
-                    right_force_n=right.normal_force_n,
-                    left_contact_confidence=left.contact_confidence,
-                    right_contact_confidence=right.contact_confidence,
-                    left_contact=(
-                        left.contact_confidence
-                        >= self.config.controller.both_contact_confidence
-                    ),
-                    right_contact=(
-                        right.contact_confidence
-                        >= self.config.controller.both_contact_confidence
-                    ),
-                    force_error_n=(
-                        output.adaptive_force_n - output.control_force_n
-                    ),
-                    slip_probability=output.slip_probability,
-                    adaptive_force_n=output.adaptive_force_n,
-                    left_stiffness_n_per_pct=output.left_stiffness_n_per_pct,
-                    right_stiffness_n_per_pct=output.right_stiffness_n_per_pct,
-                    tactile_age_ms=tactile_age_ms,
-                    pair_delta_ms=pair_delta_ms,
-                    constraint_active=output.constraint_active,
-                    force_reached=output.force_reached,
-                    position_reached=output.position_reached,
-                    elastic_displacement_pct=output.elastic_displacement_pct,
-                    elastic_velocity_pct_s=output.elastic_velocity_pct_s,
-                    force_integral_velocity_pct_s=(
-                        output.force_integral_velocity_pct_s
-                    ),
-                    actual_motor_torque_nm=float(
-                        motor_state.get("closing_torque") or 0.0
-                    ),
-                    active_limit=("safety" if output.constraint_active else None),
-                )
-
-            if result_pending and output.force_reached:
-                self._complete(
-                    True,
-                    "target_force_reached",
-                    opening,
-                    left.normal_force_n,
-                    right.normal_force_n,
-                    output.control_force_n,
-                    output.position_reached,
-                    True,
-                )
-            elif result_pending and output.position_reached:
-                reason = (
-                    "position_limit_reached"
-                    if max(left.contact_confidence, right.contact_confidence) > 0.15
-                    else "no_contact"
-                )
-                self._complete(
-                    False,
-                    reason,
-                    opening,
-                    left.normal_force_n,
-                    right.normal_force_n,
-                    output.control_force_n,
-                    True,
-                    False,
-                )
-                self.stop(reason)
-            elif (
-                result_pending
-                and started_s is not None
-                and now_s - started_s >= command.timeout_s
-            ):
-                self._complete(
-                    False,
-                    "timeout",
-                    opening,
-                    left.normal_force_n,
-                    right.normal_force_n,
-                    output.control_force_n,
-                    output.position_reached,
-                    False,
-                )
-                self.stop("timeout")
-
         elif lifecycle == TactileControlLifecycle.RELEASING and release_target is not None:
             if release_deadline_s is not None and now_s > release_deadline_s:
                 raise TactileControlError(
@@ -827,7 +622,7 @@ class TactileGraspService:
                 self._release_force_reference_n = max(
                     0.0,
                     self._release_force_reference_n
-                    - self.config.controller.release_force_ramp_n_s * dt_s,
+                    - self.config.runtime.release_force_ramp_n_s * dt_s,
                 )
                 release_force_reference = self._release_force_reference_n
             current_force = max(left.normal_force_n, right.normal_force_n)
@@ -847,7 +642,7 @@ class TactileGraspService:
                 velocity = motor_state.get("velocity", 0.0)
                 if (
                     abs(opening - release_target)
-                    <= self.config.controller.position_tolerance_pct
+                    <= self.config.runtime.position_tolerance_pct
                     and (velocity is None or abs(velocity) < 0.1)
                 ):
                     with self._lock:
@@ -860,13 +655,12 @@ class TactileGraspService:
                             active=False,
                             close_speed_pct_s=0.0,
                             force_reached=False,
-                            position_reached=True,
                             direct_force_phase=DirectForcePhase.IDLE,
                             torque_command_nm=0.0,
                             control_kind="none",
                             terminal_reason="released",
                         )
-            elif current_force > self.config.controller.release_contact_force_n:
+            elif current_force > self.config.runtime.release_contact_force_n:
                 force_release_error = max(
                     0.0,
                     current_force - release_force_reference,
@@ -878,16 +672,16 @@ class TactileGraspService:
                 reference = min(
                     100.0,
                     opening + min(
-                        self.config.controller.max_reference_lead_pct,
+                        self.config.runtime.max_reference_lead_pct,
                         open_speed * max(dt_s, 0.005),
                     ),
                 )
                 self._motor.set_tactile_reference(
                     reference,
                     -open_speed,
-                    kp=self.config.controller.motor_kp,
-                    kd=self.config.controller.motor_kd,
-                    timeout_s=self.config.controller.motor_reference_timeout_s,
+                    kp=self.config.runtime.motor_kp,
+                    kd=self.config.runtime.motor_kd,
+                    timeout_s=self.config.runtime.motor_reference_timeout_s,
                 )
             else:
                 self._motor.move_to_pct(
@@ -904,7 +698,6 @@ class TactileGraspService:
                         active=False,
                         close_speed_pct_s=0.0,
                         force_reached=False,
-                        position_reached=False,
                     )
 
         else:
@@ -929,37 +722,6 @@ class TactileGraspService:
         return 0.5 * (
             left_sample.host_timestamp_ns + right_sample.host_timestamp_ns
         ) / 1_000_000_000.0
-
-    def _complete(
-        self,
-        success: bool,
-        reason: str,
-        opening: float,
-        left_force: float,
-        right_force: float,
-        control_force: float,
-        position_reached: bool,
-        force_reached: bool,
-    ) -> None:
-        with self._condition:
-            command = self._command
-            started_s = self._command_started_s
-            if command is None or started_s is None or self._result is not None:
-                return
-            self._result = TactileGraspResult(
-                success=success,
-                reason=reason,
-                elapsed_s=max(0.0, self._monotonic() - started_s),
-                requested_opening_pct=command.target_opening_pct,
-                actual_opening_pct=opening,
-                requested_force_n=command.target_force_n,
-                actual_force_n=control_force,
-                left_force_n=left_force,
-                right_force_n=right_force,
-                position_reached=position_reached,
-                force_reached=force_reached,
-            )
-            self._condition.notify_all()
 
     def _complete_force(
         self,
@@ -1010,20 +772,6 @@ class TactileGraspService:
                 actual_opening_pct=opening,
                 contact_cycle=self._state.contact_cycle,
             )
-        elif self._command is not None:
-            self._result = TactileGraspResult(
-                success=False,
-                reason=reason,
-                elapsed_s=max(0.0, self._monotonic() - self._command_started_s),
-                requested_opening_pct=self._command.target_opening_pct,
-                actual_opening_pct=opening,
-                requested_force_n=self._command.target_force_n,
-                actual_force_n=self._state.control_force_n,
-                left_force_n=self._state.left_force_n,
-                right_force_n=self._state.right_force_n,
-                position_reached=False,
-                force_reached=False,
-            )
         self._condition.notify_all()
 
     def _fault(self, exc: Exception) -> None:
@@ -1047,7 +795,7 @@ class TactileGraspService:
                     duration=max(
                         0.1,
                         (100.0 - opening)
-                        / self.config.controller.max_open_speed_pct_s,
+                        / self.config.runtime.max_open_speed_pct_s,
                     ),
                 )
             except Exception:
@@ -1056,7 +804,6 @@ class TactileGraspService:
         if self._stream_publisher is not None:
             self._stream_publisher.close()
         with self._condition:
-            self._controller.stop()
             self._direct_controller.stop()
             self._running = False
             self._state = replace(
@@ -1065,10 +812,6 @@ class TactileGraspService:
                 active=False,
                 close_speed_pct_s=0.0,
                 force_reached=False,
-                position_reached=False,
-                elastic_displacement_pct=0.0,
-                elastic_velocity_pct_s=0.0,
-                force_integral_velocity_pct_s=0.0,
                 fault=message,
                 terminal_reason="fault",
                 direct_force_phase=DirectForcePhase.STOPPED,
@@ -1093,26 +836,6 @@ class TactileGraspService:
                     actual_opening_pct=opening,
                     contact_cycle=self._state.contact_cycle,
                 )
-            elif self._command is not None and self._result is None:
-                motor_state = self._motor.get_state()
-                opening_value = motor_state.get("opening_pct")
-                opening = 0.0 if opening_value is None else opening_value
-                self._result = TactileGraspResult(
-                    success=False,
-                    reason="fault",
-                    elapsed_s=max(
-                        0.0,
-                        self._monotonic() - (self._command_started_s or self._monotonic()),
-                    ),
-                    requested_opening_pct=self._command.target_opening_pct,
-                    actual_opening_pct=opening,
-                    requested_force_n=self._command.target_force_n,
-                    actual_force_n=self._state.control_force_n,
-                    left_force_n=self._state.left_force_n,
-                    right_force_n=self._state.right_force_n,
-                    position_reached=False,
-                    force_reached=False,
-                )
             self._condition.notify_all()
 
     def close(self) -> None:
@@ -1120,7 +843,6 @@ class TactileGraspService:
             self._running = False
             self._release_position_commanded = False
             self._release_deadline_s = None
-            self._controller.stop()
             self._direct_controller.stop()
         try:
             self._motor.stop_tactile_reference()
@@ -1142,8 +864,4 @@ class TactileGraspService:
                 lifecycle=TactileControlLifecycle.DISABLED,
                 active=False,
                 force_reached=False,
-                position_reached=False,
-                elastic_displacement_pct=0.0,
-                elastic_velocity_pct_s=0.0,
-                force_integral_velocity_pct_s=0.0,
             )

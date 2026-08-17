@@ -7,12 +7,12 @@ import time
 from collections import deque
 from typing import Callable
 
-from dm_gripper.domain.control_models import (
+from dm_gripper.core.control_models import (
     TactileControlError,
     TactileControlErrorCode,
 )
-from dm_gripper.domain.tactile_models import TactilePair, TactileSample
-from dm_gripper.ports.tactile import TactileSource
+from dm_gripper.core.tactile_models import TactilePair, TactileSample
+from dm_gripper.hal.interfaces.tactile_sensor import TactileSensorPort
 
 
 class SynchronizedTactileReader:
@@ -25,8 +25,8 @@ class SynchronizedTactileReader:
 
     def __init__(
         self,
-        left: TactileSource,
-        right: TactileSource,
+        left: TactileSensorPort,
+        right: TactileSensorPort,
         *,
         max_pair_delta_ms: float,
         buffer_size: int = 8,
@@ -89,7 +89,7 @@ class SynchronizedTactileReader:
 
     def _read_loop(
         self,
-        source: TactileSource,
+        source: TactileSensorPort,
         buffer: deque[TactileSample],
     ) -> None:
         while True:

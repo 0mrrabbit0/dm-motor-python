@@ -1,45 +1,133 @@
 import ast
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import dm_motor.gripper as legacy_motor_controller
-import dm_motor.sdk as legacy_motor_sdk
-import dm_tactile.control_models as legacy_control_models
+import dm_gripper
 from dm_gripper import AdmittanceConfig, Gripper
-from dm_gripper.adapters.config.json_store import resolve_gripper_calibration
-from dm_gripper.adapters.dm_motor import controller as motor_controller
-from dm_gripper.adapters.dm_motor import sdk as motor_sdk
 from dm_gripper.api.client import Gripper as ApiGripper
-from dm_gripper.domain import control_models
+from dm_gripper.core import control_models
+from dm_gripper.infrastructure.config.json_store import resolve_gripper_calibration
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class ArchitectureContractTests(unittest.TestCase):
-    def test_public_facade_and_legacy_names_resolve_to_one_implementation(self):
+    def test_public_facade_resolves_to_the_api_implementation(self):
         self.assertIs(Gripper, ApiGripper)
         self.assertIs(AdmittanceConfig, control_models.AdmittanceConfig)
-        self.assertIs(legacy_motor_controller, motor_controller)
-        self.assertIs(legacy_motor_sdk, motor_sdk)
-        self.assertIs(legacy_control_models, control_models)
 
-    def test_domain_does_not_import_hardware_or_application_modules(self):
+    def test_removed_experimental_tactile_api_is_not_exported(self):
+        for name in ("grasp_tactile", "get_tactile_state", "release_tactile"):
+            self.assertFalse(hasattr(Gripper, name), name)
+
+    def test_dm_gripper_is_the_only_source_package(self):
+        packages = {
+            path.name
+            for path in (ROOT / "src").iterdir()
+            if path.is_dir() and (path / "__init__.py").is_file()
+        }
+        self.assertEqual(packages, {"dm_gripper"})
+
+    def test_basic_sdk_import_does_not_require_numpy(self):
+        code = """
+import builtins
+original_import = builtins.__import__
+def without_numpy(name, *args, **kwargs):
+    if name == 'numpy' or name.startswith('numpy.'):
+        raise ImportError('NumPy intentionally unavailable')
+    return original_import(name, *args, **kwargs)
+builtins.__import__ = without_numpy
+import dm_gripper
+assert dm_gripper.Gripper is not None
+"""
+        environment = dict(os.environ)
+        environment["PYTHONPATH"] = str(ROOT / "src")
+        completed = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_hal_is_grouped_by_interfaces_device_type_and_vendor(self):
+        hal_root = ROOT / "src/dm_gripper/hal"
+        packages = {
+            path.name
+            for path in hal_root.iterdir()
+            if path.is_dir() and (path / "__init__.py").is_file()
+        }
+        self.assertEqual(packages, {"interfaces", "motor", "tactile"})
+        self.assertTrue((hal_root / "motor/damiao/__init__.py").is_file())
+        self.assertTrue((hal_root / "tactile/xense/__init__.py").is_file())
+        self.assertTrue((hal_root / "registry.py").is_file())
+        self.assertTrue(
+            (ROOT / "src/dm_gripper/infrastructure/config/__init__.py").is_file()
+        )
+        for removed in ("domain", "ports", "adapters"):
+            self.assertFalse((ROOT / f"src/dm_gripper/{removed}").exists())
+        self.assertFalse((ROOT / "src/dm_gripper/runtime/factories.py").exists())
+
+    def test_simulation_is_not_part_of_the_sdk_public_api(self):
+        self.assertFalse(hasattr(dm_gripper, "MockTactileSensor"))
+        simulated_sources = [
+            path
+            for path in (ROOT / "src/dm_gripper").rglob("*.py")
+            if "mock" in path.name.lower() or "fake" in path.name.lower()
+        ]
+        self.assertEqual(simulated_sources, [])
+
+    def test_product_code_does_not_import_removed_namespaces(self):
+        violations = []
+        for relative_root in ("src/dm_gripper", "apps", "examples", "packaging"):
+            for path in sorted((ROOT / relative_root).rglob("*.py")):
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        names = [alias.name for alias in node.names]
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        names = [node.module]
+                    else:
+                        continue
+                    for name in names:
+                        if name in {"dm_motor", "dm_tactile"} or name.startswith(
+                            (
+                                "dm_motor.",
+                                "dm_tactile.",
+                                "dm_gripper.domain",
+                                "dm_gripper.ports",
+                                "dm_gripper.adapters",
+                                "dm_gripper.runtime.factories",
+                            )
+                        ):
+                            violations.append(
+                                f"{path.relative_to(ROOT)} imports {name}"
+                            )
+        self.assertEqual(violations, [])
+
+    def test_core_does_not_import_hardware_or_application_modules(self):
         forbidden = (
             "dm_motor",
             "dm_tactile",
-            "dm_gripper.adapters",
+            "dm_gripper.hal",
+            "dm_gripper.infrastructure",
             "dm_gripper.application",
             "dm_gripper.api",
+            "dm_gripper.runtime",
             "xensesdk",
             "usb",
         )
         violations = []
-        for path in sorted((ROOT / "src/dm_gripper/domain").rglob("*.py")):
+        for path in sorted((ROOT / "src/dm_gripper/core").rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
             for node in ast.walk(tree):
                 names = []
@@ -54,8 +142,9 @@ class ArchitectureContractTests(unittest.TestCase):
 
     def test_layer_imports_follow_the_documented_direction(self):
         rules = {
-            "domain": (
-                "dm_gripper.adapters",
+            "core": (
+                "dm_gripper.hal",
+                "dm_gripper.infrastructure",
                 "dm_gripper.application",
                 "dm_gripper.api",
                 "dm_gripper.runtime",
@@ -64,8 +153,11 @@ class ArchitectureContractTests(unittest.TestCase):
                 "usb",
                 "xensesdk",
             ),
-            "ports": (
-                "dm_gripper.adapters",
+            "hal/interfaces": (
+                "dm_gripper.hal.motor",
+                "dm_gripper.hal.tactile",
+                "dm_gripper.hal.registry",
+                "dm_gripper.infrastructure",
                 "dm_gripper.application",
                 "dm_gripper.api",
                 "dm_gripper.runtime",
@@ -75,7 +167,10 @@ class ArchitectureContractTests(unittest.TestCase):
                 "xensesdk",
             ),
             "application": (
-                "dm_gripper.adapters",
+                "dm_gripper.hal.motor",
+                "dm_gripper.hal.tactile",
+                "dm_gripper.hal.registry",
+                "dm_gripper.infrastructure",
                 "dm_gripper.api",
                 "dm_gripper.runtime",
                 "dm_motor",
@@ -84,7 +179,10 @@ class ArchitectureContractTests(unittest.TestCase):
                 "xensesdk",
             ),
             "api": (
-                "dm_gripper.adapters",
+                "dm_gripper.hal.motor",
+                "dm_gripper.hal.tactile",
+                "dm_gripper.hal.registry",
+                "dm_gripper.infrastructure",
                 "dm_gripper.cli",
                 "dm_motor",
                 "dm_tactile",
@@ -112,9 +210,10 @@ class ArchitectureContractTests(unittest.TestCase):
 
     def test_studio_uses_versioned_sdk_boundaries(self):
         forbidden = (
-            "dm_gripper.adapters",
+            "dm_gripper.hal",
+            "dm_gripper.infrastructure",
             "dm_gripper.application",
-            "dm_gripper.domain",
+            "dm_gripper.core",
             "dm_motor",
             "dm_tactile",
         )
@@ -142,7 +241,13 @@ class ArchitectureContractTests(unittest.TestCase):
             calibration = profile / "gripper_calibration.json"
             calibration.write_text(
                 json.dumps(
-                    {"angle_close": 0.0, "angle_open": 7.0, "stroke_mm": None}
+                    {
+                        "schema_version": 1,
+                        "mechanism": "rack_and_pinion",
+                        "angle_close": 0.0,
+                        "angle_open": 7.0,
+                        "stroke_mm": None,
+                    }
                 ),
                 encoding="utf-8",
             )
@@ -157,6 +262,20 @@ class ArchitectureContractTests(unittest.TestCase):
             ):
                 selected = resolve_gripper_calibration()
             self.assertEqual(Path(selected), calibration.resolve())
+
+    def test_delivery_does_not_embed_live_device_calibration(self):
+        assembler = (ROOT / "packaging/assemble_delivery.py").read_text(
+            encoding="utf-8"
+        )
+        tactile_profile = (ROOT / "packaging/profiles/tactile-gpu.toml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('ROOT / "tactile_control.json"', assembler)
+        self.assertIn(
+            'ROOT / "configs/examples/tactile_control.example.json"',
+            assembler,
+        )
+        self.assertIn("include_tactile_template = true", tactile_profile)
 
     def test_device_profile_rejects_explicit_identity_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,6 @@
 import {
   ArrowClockwise,
+  CaretDown,
   Check,
   Gauge,
   HandPalm,
@@ -8,10 +9,11 @@ import {
   Warning,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { sendCommand } from "../bridge";
 import { Button, Field } from "../components/ui";
 import { useStudioStore } from "../store";
+import type { MechanismType } from "../types";
 
 const calibrationSteps = [
   { phase: "finding_limits", title: "寻找两侧机械限位", detail: "低扭矩依次触碰 A / B 端点并检测堵转。" },
@@ -25,9 +27,20 @@ const phaseOrder = ["idle", ...calibrationSteps.map((item) => item.phase), "comp
 export function CalibrationPage() {
   const { motor, motorConnected, calibrationPhase, speedTestPhase, speedResult } = useStudioStore();
   const [stroke, setStroke] = useState(motor.stroke_mm ?? 70);
+  const [mechanism, setMechanism] = useState<MechanismType | "">("");
   const [armed, setArmed] = useState(false);
   const currentIndex = phaseOrder.indexOf(calibrationPhase);
   const running = currentIndex > 0 && calibrationPhase !== "complete";
+  const mechanismLocked = Boolean(motor.calibrated && motor.mechanism);
+  const displayedMechanism = motor.calibrated ? motor.mechanism : mechanism;
+
+  useEffect(() => {
+    if (motor.stroke_mm != null) setStroke(motor.stroke_mm);
+  }, [motor.stroke_mm]);
+
+  useEffect(() => {
+    if (motor.calibrated && motor.mechanism) setMechanism(motor.mechanism);
+  }, [motor.calibrated, motor.mechanism]);
 
   return (
     <motion.section className="workspace calibration-page" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -53,6 +66,7 @@ export function CalibrationPage() {
             })}
           </div>
           <div className="calibration-map">
+            <div><span>机械构型</span><strong>{displayedMechanism === "lead_screw" ? "丝杠" : displayedMechanism === "rack_and_pinion" ? "齿轮齿条" : "--"}</strong></div>
             <div><span>闭合角</span><strong>{motor.angle_close?.toFixed(4) ?? "--"}</strong><small>rad</small></div>
             <div><span>打开角</span><strong>{motor.angle_open?.toFixed(4) ?? "--"}</strong><small>rad</small></div>
             <div><span>物理行程</span><strong>{motor.stroke_mm?.toFixed(1) ?? "--"}</strong><small>mm</small></div>
@@ -66,10 +80,30 @@ export function CalibrationPage() {
             <li><Check /> 电机供电与 CAN-FD 连接稳定</li>
             <li><Check /> 可以立即切断物理电源</li>
           </ul>
+          <label className="field">
+            <span className="field__label">机械传动构型</span>
+            <span className="field__control field__control--select">
+              <select
+                aria-label="机械传动构型"
+                value={mechanism}
+                disabled={running || mechanismLocked}
+                onChange={(event) => setMechanism(event.target.value as MechanismType)}
+              >
+                <option value="" disabled>请选择当前夹爪构型</option>
+                <option value="rack_and_pinion">齿轮齿条平行夹爪</option>
+                <option value="lead_screw">丝杠平行夹爪</option>
+              </select>
+              <CaretDown className="field__select-icon" size={14} weight="bold" aria-hidden="true" />
+            </span>
+            <small className="field__help">
+              {mechanismLocked ? "构型已写入当前标定文件；重新标定沿用该构型。" : "首次标定必须选择，选择结果会写入标定文件。"}
+            </small>
+          </label>
           <Field label="完全打开时的夹口宽度" type="number" min="1" step="0.1" value={stroke} suffix="mm" onChange={(event) => setStroke(Number(event.target.value))} />
           <label className="arm-check"><input type="checkbox" checked={armed} onChange={(event) => setArmed(event.target.checked)} /><span><strong>工作区已经清空</strong><small>确认后才允许启动机械动作</small></span></label>
-          <Button intent="primary" icon={<ArrowClockwise />} disabled={!motorConnected || !armed || running} onClick={() => void sendCommand("calibrate", { stroke_mm: stroke })}>{running ? "正在标定" : "开始完整标定"}</Button>
+          <Button intent="primary" icon={<ArrowClockwise />} disabled={!motorConnected || !armed || !mechanism || running} onClick={() => void sendCommand("calibrate", { mechanism, stroke_mm: stroke })}>{running ? "正在标定" : "开始完整标定"}</Button>
           {!motorConnected && <p className="inline-note"><Warning /> 请先在夹爪控制页连接电机。</p>}
+          {motorConnected && !mechanism && <p className="inline-note"><Warning /> 请先选择机械传动构型。</p>}
         </aside>
 
         <div className="speed-test panel">

@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
-from typing import Any
+from collections.abc import Mapping
 
-from dm_gripper.adapters.config.json_store import resolve_gripper_calibration
-from dm_gripper.adapters.dm_motor.controller import GripperController
-from dm_gripper.adapters.dm_motor.sdk import DmDevice
+from dm_gripper.core.kinematics import MechanismType
+from dm_gripper.hal.interfaces.gripper_actuator import GripperActuatorPort
+from dm_gripper.hal.registry import (
+    MotorDriverRequest,
+    MotorSession,
+    TactileDriverRequest,
+    motor_driver_factory,
+    tactile_driver_factory,
+)
+from dm_gripper.infrastructure.config.calibration import read_gripper_calibration
+from dm_gripper.infrastructure.config.json_store import resolve_gripper_calibration
 
 
 def resolve_calibration(
@@ -28,63 +35,65 @@ def resolve_calibration(
 
 def open_motor_session(
     *,
+    driver: str,
     can_id: int,
     master_id: int,
     adapter_serial: str | None,
     calibration_path: str,
+    mechanism: MechanismType | None,
     friction_path: str | None,
     auto_enable: bool,
-) -> tuple[DmDevice, GripperController]:
-    """Open and configure the concrete DM motor session."""
+    driver_options: Mapping[str, object] | None = None,
+) -> MotorSession:
+    """Open a motor session through the selected registered driver."""
 
-    device = DmDevice()
-    open_kwargs: dict[str, Any] = {
-        "nom_baud_hz": 1_000_000,
-        "dat_baud_hz": 5_000_000,
-    }
-    if adapter_serial:
-        open_kwargs["sn"] = adapter_serial
-    device.open(**open_kwargs)
-
-    controller = GripperController(device, can_id, master_id)
-    controller.load_calibration(calibration_path)
-    if friction_path is not None:
-        friction = Path(friction_path).expanduser().resolve()
-        if not friction.is_file():
-            raise FileNotFoundError(f"No friction model at {friction}")
-        controller.load_friction(str(friction))
-    if auto_enable:
-        controller.enable()
-    return device, controller
+    calibrated_mechanism = read_gripper_calibration(calibration_path).mechanism
+    if mechanism is not None and mechanism is not calibrated_mechanism:
+        raise ValueError(
+            f"hardware mechanism is {mechanism.value}, but calibration is "
+            f"{calibrated_mechanism.value}"
+        )
+    request = MotorDriverRequest(
+        can_id=can_id,
+        master_id=master_id,
+        adapter_serial=adapter_serial,
+        calibration_path=calibration_path,
+        mechanism=calibrated_mechanism,
+        friction_path=friction_path,
+        auto_enable=auto_enable,
+        options={} if driver_options is None else dict(driver_options),
+    )
+    return motor_driver_factory(driver)(request)
 
 
 def open_tactile_service(
-    motor_controller: Any,
-    left_serial: str,
-    right_serial: str,
+    motor_controller: GripperActuatorPort,
+    left_sensor_id: str,
+    right_sensor_id: str,
     *,
+    driver: str,
     config_path: str,
     publish_stream: bool,
     stream_path: str | None,
-) -> Any:
-    """Build, validate, and open the concrete dual-Xense grasp service."""
+    driver_options: Mapping[str, object] | None = None,
+):
+    """Build and open a dual-sensor service through a registered driver."""
 
-    from dm_gripper.adapters.xense.sensor import XenseSensor
     from dm_gripper.application.grasp_service import TactileGraspService
-    from dm_gripper.application.live_stream import TactileStreamPublisher
-    from dm_gripper.domain.control_models import TactileSystemConfig
-    from dm_gripper.domain.tactile_models import TactileOutput
+    from dm_gripper.presentation.live_stream import TactileStreamPublisher
+    from dm_gripper.core.control_models import TactileSystemConfig
+    from dm_gripper.core.tactile_models import TactileOutput
 
     config = TactileSystemConfig.load(config_path)
     config.require_validated()
-    if config.left.serial_number != left_serial:
+    if config.left.serial_number != left_sensor_id:
         raise ValueError(
-            f"left serial {left_serial} does not match configuration "
+            f"left sensor ID {left_sensor_id} does not match configuration "
             f"{config.left.serial_number}"
         )
-    if config.right.serial_number != right_serial:
+    if config.right.serial_number != right_sensor_id:
         raise ValueError(
-            f"right serial {right_serial} does not match configuration "
+            f"right sensor ID {right_sensor_id} does not match configuration "
             f"{config.right.serial_number}"
         )
 
@@ -93,10 +102,16 @@ def open_tactile_service(
         TactileOutput.MARKER_2D,
         TactileOutput.FORCE_RESULTANT,
     )
-    left = XenseSensor(left_serial, outputs=control_outputs, disable_infer=False)
-    right = XenseSensor(right_serial, outputs=control_outputs, disable_infer=False)
+    left, right = tactile_driver_factory(driver)(
+        TactileDriverRequest(
+            left_id=left_sensor_id,
+            right_id=right_sensor_id,
+            outputs=control_outputs,
+            options={} if driver_options is None else dict(driver_options),
+        )
+    )
 
-    def select_viewer_outputs(modes: frozenset[str]) -> None:
+    def select_studio_outputs(modes: frozenset[str]) -> None:
         outputs = list(control_outputs)
         if modes.intersection(("rectify", "vectors")):
             outputs.append(TactileOutput.RECTIFY)
@@ -108,7 +123,7 @@ def open_tactile_service(
     publisher = (
         TactileStreamPublisher(
             stream_path,
-            on_visual_modes_changed=select_viewer_outputs,
+            on_visual_modes_changed=select_studio_outputs,
         )
         if publish_stream
         else None

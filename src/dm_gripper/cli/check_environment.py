@@ -96,7 +96,7 @@ def main() -> int:
             f"(required {requirement.expected})",
         )
 
-    for module_name in ("dm_gripper", "dm_motor", "usb", "xensesdk"):
+    for module_name in ("dm_gripper", "usb", "xensesdk"):
         try:
             module = __import__(module_name)
             module_path = str(module.__file__)

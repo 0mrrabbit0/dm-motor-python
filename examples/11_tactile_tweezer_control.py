@@ -491,10 +491,10 @@ def main() -> None:
         f"open={args.force_fall_rate:.3f} N/s; "
         f"motor torque cap={config.direct_force.motor_torque_limit_nm:.3f} Nm."
     )
-    if args.close_force > config.controller.verified_max_force_n:
+    if args.close_force > config.runtime.verified_max_force_n:
         print(
-            "Warning: requested close force exceeds the R0 verified force "
-            f"{config.controller.verified_max_force_n:.3f} N."
+            "Warning: requested close force exceeds the configured verified force "
+            f"{config.runtime.verified_max_force_n:.3f} N."
         )
     print("Safety: [c] close tweezers  [o] open but keep holding  [q]/Ctrl+C stop")
     print("Stopping disables active holding; secure the tweezers before exiting.")

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dm-gripper-sdk"
 dynamic = ["version"]
-description = "Python SDK for the DM rack-and-pinion robotic gripper"
+description = "Python SDK for DM rack-and-pinion and lead-screw parallel grippers"
 readme = "README.md"
 requires-python = ">=3.10,<3.11"
 dependencies = [
@@ -25,13 +25,9 @@ dev = [
     "ruff>=0.6,<1",
     "tomli>=2,<3; python_version < '3.11'",
 ]
-docs = [
-    "sphinx>=7,<9",
-]
 
 [project.scripts]
 dm-gripper-check-environment = "dm_gripper.cli.check_environment:main"
-dm-gripper-identify-r0 = "dm_gripper.runtime.r0_identification:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -41,6 +37,7 @@ version = {attr = "dm_gripper._version.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 
 [tool.ruff]
 target-version = "py310"

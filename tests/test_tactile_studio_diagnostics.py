@@ -1,6 +1,8 @@
 import unittest
 
-from dm_tactile.studio_diagnostics import summarize_opening_speed
+from apps.tactile_studio.backend.dm_gripper_studio.diagnostics import (
+    summarize_opening_speed,
+)
 
 
 class TactileStudioDiagnosticsTests(unittest.TestCase):

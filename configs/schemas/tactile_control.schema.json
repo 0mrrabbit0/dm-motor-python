@@ -3,12 +3,12 @@
   "$id": "urn:uptec:dm-gripper:schema:tactile-control:v1",
   "title": "DM gripper tactile control configuration",
   "type": "object",
-  "required": ["schema_version", "left", "right", "controller", "direct_force"],
+  "required": ["schema_version", "left", "right", "runtime", "direct_force"],
   "properties": {
     "schema_version": {"const": 1},
     "left": {"$ref": "#/$defs/sensor"},
     "right": {"$ref": "#/$defs/sensor"},
-    "controller": {"type": "object"},
+    "runtime": {"type": "object"},
     "direct_force": {"type": "object"}
   },
   "$defs": {

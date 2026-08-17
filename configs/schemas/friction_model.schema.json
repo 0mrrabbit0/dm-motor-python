@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uptec:dm-gripper:schema:friction-model:v1",
+  "title": "DM gripper LuGre friction model",
+  "type": "object",
+  "required": ["schema_version", "mechanism", "model", "parameters"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "mechanism": {"enum": ["rack_and_pinion", "lead_screw"]},
+    "model": {"const": "lugre"},
+    "parameters": {
+      "type": "object",
+      "required": ["fc", "fs", "vs", "sigma0", "sigma1", "fv"],
+      "properties": {
+        "fc": {"type": "number", "minimum": 0},
+        "fs": {"type": "number", "minimum": 0},
+        "vs": {"type": "number", "exclusiveMinimum": 0},
+        "sigma0": {"type": "number", "exclusiveMinimum": 0},
+        "sigma1": {"type": "number", "minimum": 0},
+        "fv": {"type": "number", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

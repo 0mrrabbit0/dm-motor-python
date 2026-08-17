@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from dm_motor.gripper import GripperController
+from dm_gripper.hal.motor.damiao.controller import GripperController
+from dm_gripper.infrastructure.config.calibration import write_gripper_calibration
+from dm_gripper.runtime.maintenance import read_commissioning_mechanism
 
 
 class _Clock:
@@ -49,6 +51,78 @@ class _FakeDevice:
 
 
 class GripperCalibrationTests(unittest.TestCase):
+    def test_studio_reads_mechanism_only_from_an_existing_calibration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "gripper_calibration.json"
+            self.assertIsNone(read_commissioning_mechanism(path))
+            write_gripper_calibration(
+                str(path),
+                mechanism="lead_screw",
+                angle_close=0.0,
+                angle_open=5.0,
+                stroke_mm=50.0,
+            )
+
+            mechanism = read_commissioning_mechanism(path)
+
+        self.assertIsNotNone(mechanism)
+        self.assertEqual(mechanism.value, "lead_screw")
+
+    def test_first_calibration_accepts_mechanism_selected_by_studio(self):
+        controller = GripperController(_FakeDevice(), can_id=1, mst_id=0x11)
+
+        controller.select_mechanism_for_calibration("lead_screw")
+
+        self.assertEqual(controller.get_state()["mechanism"], "lead_screw")
+
+    def test_existing_calibration_rejects_a_different_mechanism_selection(self):
+        controller = GripperController(_FakeDevice(), can_id=1, mst_id=0x11)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "gripper_calibration.json"
+            write_gripper_calibration(
+                str(path),
+                mechanism="rack_and_pinion",
+                angle_close=0.0,
+                angle_open=5.0,
+                stroke_mm=50.0,
+            )
+            controller.load_calibration(str(path))
+
+        with self.assertRaisesRegex(ValueError, "existing calibration"):
+            controller.select_mechanism_for_calibration("lead_screw")
+
+    def test_recalibration_preserves_device_identity_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "gripper_calibration.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "mechanism": "lead_screw",
+                        "device_id": "gripper-007",
+                        "motor": {"serial_number": "DM-007", "can_id": 1},
+                        "angle_close": 1.0,
+                        "angle_open": 5.0,
+                        "stroke_mm": 40.0,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            write_gripper_calibration(
+                str(path),
+                mechanism="lead_screw",
+                angle_close=0.0,
+                angle_open=4.5,
+                stroke_mm=42.0,
+            )
+
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["device_id"], "gripper-007")
+            self.assertEqual(saved["motor"]["serial_number"], "DM-007")
+            self.assertEqual(saved["angle_open"], 4.5)
+            self.assertEqual(saved["stroke_mm"], 42.0)
+
     def test_external_calibration_rejects_zero_travel(self):
         device = _FakeDevice()
         controller = GripperController(device, can_id=1, mst_id=0x11)
@@ -56,7 +130,13 @@ class GripperCalibrationTests(unittest.TestCase):
             path = Path(directory) / "gripper_calibration.json"
             path.write_text(
                 json.dumps(
-                    {"angle_close": 0.0, "angle_open": 0.0, "stroke_mm": None}
+                    {
+                        "schema_version": 1,
+                        "mechanism": "rack_and_pinion",
+                        "angle_close": 0.0,
+                        "angle_open": 0.0,
+                        "stroke_mm": None,
+                    }
                 ),
                 encoding="utf-8",
             )
@@ -70,7 +150,13 @@ class GripperCalibrationTests(unittest.TestCase):
             path = Path(directory) / "gripper_calibration.json"
             path.write_text(
                 json.dumps(
-                    {"angle_close": 0.0, "angle_open": 7.5, "stroke_mm": None}
+                    {
+                        "schema_version": 1,
+                        "mechanism": "rack_and_pinion",
+                        "angle_close": 0.0,
+                        "angle_open": 7.5,
+                        "stroke_mm": None,
+                    }
                 ),
                 encoding="utf-8",
             )
@@ -88,8 +174,11 @@ class GripperCalibrationTests(unittest.TestCase):
         # Limit B is open, so reaching the closed stop requires a full-stroke
         # return move after the orientation prompt.
         with (
-            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
-            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch(
+                "dm_gripper.hal.motor.damiao.controller.time.monotonic",
+                clock.monotonic,
+            ),
+            patch("dm_gripper.hal.motor.damiao.controller.time.sleep", clock.sleep),
             patch.object(builtins, "input", side_effect=["o", ""]),
             patch.object(builtins, "print"),
         ):
@@ -110,8 +199,11 @@ class GripperCalibrationTests(unittest.TestCase):
         controller = GripperController(device, can_id=1, mst_id=0x11)
 
         with (
-            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
-            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch(
+                "dm_gripper.hal.motor.damiao.controller.time.monotonic",
+                clock.monotonic,
+            ),
+            patch("dm_gripper.hal.motor.damiao.controller.time.sleep", clock.sleep),
             patch.object(builtins, "input", side_effect=AssertionError("unexpected prompt")),
             patch.object(builtins, "print"),
         ):
@@ -128,8 +220,11 @@ class GripperCalibrationTests(unittest.TestCase):
         controller._stroke_mm = 51.0
 
         with (
-            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
-            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch(
+                "dm_gripper.hal.motor.damiao.controller.time.monotonic",
+                clock.monotonic,
+            ),
+            patch("dm_gripper.hal.motor.damiao.controller.time.sleep", clock.sleep),
             patch.object(builtins, "input", side_effect=["o", ""]),
             patch.object(builtins, "print"),
         ):
@@ -149,8 +244,11 @@ class GripperCalibrationTests(unittest.TestCase):
             return checks >= 4
 
         with (
-            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
-            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch(
+                "dm_gripper.hal.motor.damiao.controller.time.monotonic",
+                clock.monotonic,
+            ),
+            patch("dm_gripper.hal.motor.damiao.controller.time.sleep", clock.sleep),
             patch.object(builtins, "print"),
             self.assertRaisesRegex(RuntimeError, "calibration aborted"),
         ):
@@ -171,8 +269,11 @@ class GripperCalibrationTests(unittest.TestCase):
             return True
 
         with (
-            patch("dm_motor.gripper.time.monotonic", clock.monotonic),
-            patch("dm_motor.gripper.time.sleep", clock.sleep),
+            patch(
+                "dm_gripper.hal.motor.damiao.controller.time.monotonic",
+                clock.monotonic,
+            ),
+            patch("dm_gripper.hal.motor.damiao.controller.time.sleep", clock.sleep),
             patch.object(builtins, "input", side_effect=AssertionError("unexpected prompt")),
             patch.object(builtins, "print"),
         ):

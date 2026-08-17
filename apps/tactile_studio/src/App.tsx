@@ -157,7 +157,7 @@ function SourceDialog() {
     >
       <div className="source-mode">
         <button className={cx(draft.mode === "observe" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "observe" })}><Pulse size={24} /><span><strong>共享观察</strong><small>订阅控制程序，不占用 Xense 设备</small></span></button>
-        <button className={cx(draft.mode === "live" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "live" })}><Crosshair size={24} /><span><strong>主动连接</strong><small>由 Viewer 打开一个或两个 Xense 传感器</small></span></button>
+        <button className={cx(draft.mode === "live" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "live" })}><Crosshair size={24} /><span><strong>主动连接</strong><small>由 Studio 打开一个或两个 Xense 传感器</small></span></button>
         <button className={cx(draft.mode === "mock" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "mock" })}><SlidersHorizontal size={24} /><span><strong>确定性模拟</strong><small>无需硬件，用于界面与流程验证</small></span></button>
         <button className={cx(draft.mode === "replay" && "is-selected")} onClick={() => setDraft({ ...draft, mode: "replay" })}><FilmStrip size={24} /><span><strong>记录回放</strong><small>载入一个或两个样本目录</small></span></button>
       </div>
@@ -165,7 +165,7 @@ function SourceDialog() {
         <div className="direct-source">
           <div className="source-ownership">
             <HardDrives size={20} weight="duotone" />
-            <span><strong>Viewer 将独占所选设备</strong><small>连接后，其他程序不能再次打开这些传感器；切回共享观察即可释放。</small></span>
+            <span><strong>Studio 将独占所选设备</strong><small>连接后，其他程序不能再次打开这些传感器；切回共享观察即可释放。</small></span>
           </div>
           <div className="source-discovery">
             <div className="source-discovery__head">

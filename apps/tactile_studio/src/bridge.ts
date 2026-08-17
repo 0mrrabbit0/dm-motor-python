@@ -204,6 +204,7 @@ export const startBrowserPreview = (handler: (event: BackendEvent) => void) => {
         t_rotor: 39,
         enabled: true,
         calibrated: true,
+        mechanism: "rack_and_pinion",
         angle_close: 0,
         angle_open: 4.76,
         stroke_mm: 70,

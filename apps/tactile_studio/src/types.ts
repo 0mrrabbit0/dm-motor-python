@@ -1,5 +1,6 @@
 export type Workspace = "monitor" | "control" | "calibration" | "diagnostics";
 export type VisualMode = "rectify" | "depth" | "force" | "vectors";
+export type MechanismType = "rack_and_pinion" | "lead_screw";
 
 export interface SensorFrame {
   sensor_id: string;
@@ -32,6 +33,7 @@ export interface MotorState {
   t_rotor?: number;
   enabled?: boolean;
   calibrated?: boolean;
+  mechanism?: MechanismType;
   angle_close?: number | null;
   angle_open?: number | null;
   stroke_mm?: number | null;

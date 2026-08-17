@@ -67,7 +67,7 @@ const actionName: Record<string, string> = {
   open: "打开夹爪",
   close: "闭合夹爪",
   torque: "扭矩控制",
-  hybrid: "力位混合控制",
+  force_limited_position: "力矩限幅位置控制",
   stop: "保持当前位置",
   emergency: "立即停机",
   enable: "使能电机",

@@ -49,12 +49,6 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--samples", type=int, default=120, help="frames per stage")
     parser.add_argument(
-        "--verified-max-speed",
-        type=float,
-        default=5.0,
-        help="initial allowed closing speed in %%/s; keep conservative",
-    )
-    parser.add_argument(
         "--max-force",
         type=float,
         default=4.0,
@@ -242,8 +236,6 @@ def main() -> None:
         )
     if args.samples < 30:
         raise SystemExit("--samples must be at least 30")
-    if not 0 < args.verified_max_speed <= 20:
-        raise SystemExit("--verified-max-speed must be in (0, 20] for initial calibration")
     output = args.output.expanduser().resolve()
     if output.exists() and not args.overwrite:
         raise SystemExit(f"output already exists: {output}; pass --overwrite to replace it")
@@ -328,16 +320,13 @@ def main() -> None:
         "schema_version": 1,
         "left": left_calibration,
         "right": right_calibration,
-        "controller": {
-            "verified_max_close_speed_pct_s": args.verified_max_speed,
+        "runtime": {
             "verified_max_force_n": args.max_force,
-            "minimum_opening_pct": 2.0,
             "max_tactile_age_ms": 100.0,
             "max_pair_delta_ms": 35.0,
-            "max_penetration_mm": 3.0,
         },
-        # The continuous force controller needs only calibrated tactile force;
-        # R0 identification is optional and is not a runtime gate.
+        # The continuous force controller needs calibrated tactile force and
+        # does not depend on a separate commissioning gate.
         "direct_force": {
             "admittance_mass": 0.05,
             "force_gain_pct_s2_per_n": 400.0,

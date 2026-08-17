@@ -1,4 +1,3 @@
-import signal
 import threading
 import time
 import unittest
@@ -11,22 +10,23 @@ from dm_gripper import (
     Gripper,
     SlipControlConfig,
 )
-from dm_tactile import (
+from dm_gripper.application.grasp_service import TactileGraspService
+from dm_gripper.application.synchronization import SynchronizedTactileReader
+from dm_gripper.core.control.perception import TactileObservationFilter
+from dm_gripper.core.control_models import (
     DirectForceControllerConfig,
     DirectForceGraspCommand,
-    InferenceBackend,
     SensorForceCalibration,
-    SynchronizedTactileReader,
-    TactileControllerConfig,
+    TactileRuntimeConfig,
+    TactileSystemConfig,
+)
+from dm_gripper.core.tactile_models import (
+    InferenceBackend,
     TactileDeviceState,
-    TactileGraspCommand,
-    TactileGraspService,
     TactileHealth,
     TactileOutput,
     TactileSample,
-    TactileSystemConfig,
 )
-from dm_tactile.perception import TactileObservationFilter
 
 
 class _PlantMotor:
@@ -36,7 +36,6 @@ class _PlantMotor:
         self._last_s = time.monotonic()
         self.references = []
         self.stop_count = 0
-        self.torque_references = []
         self.close_torque_nm = 0.0
         self._lock = threading.Lock()
 
@@ -72,13 +71,6 @@ class _PlantMotor:
             self._advance()
             self.close_speed_pct_s = close_speed_pct_s
             self.references.append((opening_pct, close_speed_pct_s, kwargs))
-
-    def set_tactile_torque_reference(self, close_torque_nm, **kwargs):
-        with self._lock:
-            self._advance()
-            self.close_speed_pct_s = 0.0
-            self.close_torque_nm = close_torque_nm
-            self.torque_references.append((close_torque_nm, kwargs))
 
     def stop_tactile_reference(self):
         with self._lock:
@@ -167,8 +159,7 @@ def _config() -> TactileSystemConfig:
     return TactileSystemConfig(
         left=SensorForceCalibration(serial_number="LEFT", **calibration),
         right=SensorForceCalibration(serial_number="RIGHT", **calibration),
-        controller=TactileControllerConfig(
-            verified_max_close_speed_pct_s=20.0,
+        runtime=TactileRuntimeConfig(
             force_stable_time_s=0.05,
             force_tolerance_n=0.12,
             max_pair_delta_ms=30.0,
@@ -240,39 +231,7 @@ class SynchronizedReaderTests(unittest.TestCase):
 
 
 class TactileGraspServiceTests(unittest.TestCase):
-    def test_gripper_restores_python_sigint_after_xense_connection(self):
-        original_handler = signal.getsignal(signal.SIGINT)
-        vendor_handler = lambda signum, frame: None
-        gripper = Gripper.__new__(Gripper)
-
-        def simulate_xense_connection(*args, **kwargs):
-            signal.signal(signal.SIGINT, vendor_handler)
-
-        gripper._connect_tactile_impl = simulate_xense_connection
-        try:
-            gripper.connect_tactile("LEFT", "RIGHT", config_path="unused.json")
-            self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
-        finally:
-            signal.signal(signal.SIGINT, original_handler)
-
-    def test_gripper_restores_sigint_when_xense_connection_fails(self):
-        original_handler = signal.getsignal(signal.SIGINT)
-        vendor_handler = lambda signum, frame: None
-        gripper = Gripper.__new__(Gripper)
-
-        def fail_xense_connection(*args, **kwargs):
-            signal.signal(signal.SIGINT, vendor_handler)
-            raise RuntimeError("camera open failed")
-
-        gripper._connect_tactile_impl = fail_xense_connection
-        try:
-            with self.assertRaisesRegex(RuntimeError, "camera open failed"):
-                gripper.connect_tactile("LEFT", "RIGHT", config_path="unused.json")
-            self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
-        finally:
-            signal.signal(signal.SIGINT, original_handler)
-
-    def test_optional_viewer_stream_failure_does_not_block_force_service(self):
+    def test_optional_studio_stream_failure_does_not_block_force_service(self):
         class FailingPublisher:
             closed = False
 
@@ -292,14 +251,14 @@ class TactileGraspServiceTests(unittest.TestCase):
             stream_publisher=publisher,
         )
         try:
-            with self.assertWarnsRegex(RuntimeWarning, "viewer stream is unavailable"):
+            with self.assertWarnsRegex(RuntimeWarning, "Studio stream is unavailable"):
                 service.connect()
             self.assertTrue(service.is_running)
             self.assertTrue(publisher.closed)
         finally:
             service.close()
 
-    def test_latest_sensor_pair_is_forwarded_to_optional_viewer_stream(self):
+    def test_latest_sensor_pair_is_forwarded_to_optional_studio_stream(self):
         class Publisher:
             def __init__(self):
                 self.started = False
@@ -335,46 +294,6 @@ class TactileGraspServiceTests(unittest.TestCase):
             service.close()
         self.assertTrue(publisher.closed)
 
-    def test_continuous_grasp_reaches_force_and_release_opens(self):
-        motor = _PlantMotor()
-        service = TactileGraspService(
-            motor,
-            _PlantSource("LEFT", motor),
-            _PlantSource("RIGHT", motor),
-            _config(),
-        )
-        try:
-            service.connect()
-            service.start_grasp(
-                TactileGraspCommand(
-                    target_opening_pct=20.0,
-                    target_force_n=1.0,
-                    max_force_n=2.0,
-                    max_close_speed_pct_s=20.0,
-                    timeout_s=3.0,
-                )
-            )
-            result = service.wait_for_result(timeout_s=3.5)
-
-            self.assertTrue(result.success, result)
-            self.assertTrue(result.force_reached)
-            self.assertGreater(len(motor.references), 5)
-            self.assertTrue(service.get_state().active)
-
-            # The command timeout is only a grasp-acquisition deadline. Once
-            # successful, background force holding must remain active.
-            time.sleep(0.08)
-            self.assertTrue(service.get_state().active)
-
-            service.release(open_to_pct=80.0, max_open_speed_pct_s=30.0)
-            deadline = time.monotonic() + 1.5
-            while service.get_state().lifecycle.value != "disabled":
-                self.assertLess(time.monotonic(), deadline)
-                time.sleep(0.01)
-            self.assertAlmostEqual(motor.get_state()["opening_pct"], 80.0)
-        finally:
-            service.close()
-
     def test_continuous_force_service_reaches_target_through_position_path(self):
         motor = _PlantMotor(opening_pct=52.0)
         service = TactileGraspService(
@@ -396,7 +315,6 @@ class TactileGraspServiceTests(unittest.TestCase):
 
             self.assertTrue(result.success, result)
             self.assertGreaterEqual(result.contact_cycle, 1)
-            self.assertEqual(len(motor.torque_references), 0)
             motion_references = [
                 reference
                 for reference in motor.references
@@ -437,7 +355,7 @@ class TactileObservationFilterTests(unittest.TestCase):
         )
 
         observation = TactileObservationFilter(
-            calibration, TactileControllerConfig()
+            calibration, TactileRuntimeConfig()
         ).update(sample)
 
         self.assertAlmostEqual(observation.instant_normal_force_n, 2.0)
@@ -450,7 +368,7 @@ class TactileObservationFilterTests(unittest.TestCase):
             force_bias_raw=(0.0, 0.0, 0.0),
             force_scale_n_per_raw=(1.0, 1.0, 1.0),
         )
-        config = TactileControllerConfig(
+        config = TactileRuntimeConfig(
             slip_marker_speed_start=0.1,
             slip_marker_speed_full=1.0,
             slip_entropy_rate_start=0.01,
@@ -552,33 +470,6 @@ class PublicGripperTactileApiTests(unittest.TestCase):
         self.assertEqual(configured.target_multiplier, 1.5)
         self.assertEqual(configured.persistence, 0.4)
         self.assertEqual(configured.motion_gate, 1.0)
-
-    def test_grasp_api_forwards_position_force_and_default_speed(self):
-        class Service:
-            command = None
-
-            def start_grasp(self, command):
-                self.command = command
-
-            def wait_for_result(self, timeout_s):
-                return timeout_s
-
-        gripper = Gripper.__new__(Gripper)
-        gripper._tactile_service = Service()
-
-        wait_timeout = gripper.grasp_tactile(
-            target_opening_pct=25.0,
-            target_force_n=1.5,
-            max_force_n=3.0,
-            timeout_s=4.0,
-        )
-
-        command = gripper._tactile_service.command
-        self.assertEqual(command.target_opening_pct, 25.0)
-        self.assertEqual(command.target_force_n, 1.5)
-        self.assertEqual(command.max_force_n, 3.0)
-        self.assertEqual(command.max_close_speed_pct_s, 20.0)
-        self.assertEqual(wait_timeout, 5.0)
 
     def test_force_api_needs_only_target_and_timeout(self):
         class Service:

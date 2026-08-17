@@ -1,4 +1,5 @@
 import json
+import signal
 import tempfile
 import unittest
 from enum import Enum
@@ -6,20 +7,21 @@ from pathlib import Path
 
 import numpy as np
 
-from dm_tactile import (
-    DualXenseReader,
-    InferenceBackend,
-    MockTactileSensor,
-    TactileDeviceState,
+from apps.tactile_studio.backend.dm_gripper_studio.simulation import SimulatedTactileSensor
+from dm_gripper.hal.tactile.xense.validation import validate_output
+from dm_gripper.hal.tactile.xense.sensor import DualXenseReader, XenseSensor
+from dm_gripper.application.recording import TactileRecorder, TactileReplay
+from dm_gripper.core.errors import (
+    TactileDeviceError,
     TactileErrorCode,
     TactileFrameError,
-    TactileOutput,
-    TactileRecorder,
     TactileRecordingError,
-    TactileReplay,
-    XenseSensor,
 )
-from dm_tactile.validation import validate_output
+from dm_gripper.core.tactile_models import (
+    InferenceBackend,
+    TactileDeviceState,
+    TactileOutput,
+)
 
 
 class _FakeOutputType(Enum):
@@ -94,6 +96,22 @@ class _FlakySensorClass(_FakeSensorClass):
         return super().create(serial, **kwargs)
 
 
+class _SignalChangingSensorClass(_FakeSensorClass):
+    handler = None
+
+    @classmethod
+    def create(cls, serial, **kwargs):
+        signal.signal(signal.SIGINT, cls.handler)
+        return super().create(serial, **kwargs)
+
+
+class _SignalChangingFailingSensorClass(_SignalChangingSensorClass):
+    @classmethod
+    def create(cls, serial, **kwargs):
+        signal.signal(signal.SIGINT, cls.handler)
+        raise RuntimeError("camera open failed")
+
+
 class TactileModelTests(unittest.TestCase):
     def test_validation_rejects_non_finite_frame(self):
         frame = np.zeros((2, 2), dtype=np.float32)
@@ -105,7 +123,7 @@ class TactileModelTests(unittest.TestCase):
         self.assertEqual(context.exception.code, TactileErrorCode.INVALID_FRAME)
 
     def test_sample_arrays_are_read_only_and_missing_outputs_are_none(self):
-        with MockTactileSensor() as sensor:
+        with SimulatedTactileSensor() as sensor:
             sample = sensor.read()
 
         self.assertFalse(sample.rectify.flags.writeable)
@@ -146,6 +164,33 @@ class XenseAdapterTests(unittest.TestCase):
         self.assertEqual(health.state, TactileDeviceState.OPEN)
         self.assertEqual(health.frames_read, 1)
         self.assertTrue(instance.released)
+
+    def test_open_restores_python_sigint_handler(self):
+        original_handler = signal.getsignal(signal.SIGINT)
+        _SignalChangingSensorClass.handler = lambda signum, frame: None
+        sensor = XenseSensor("LEFT001", sensor_class=_SignalChangingSensorClass)
+
+        try:
+            sensor.open()
+            self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
+        finally:
+            sensor.close()
+            signal.signal(signal.SIGINT, original_handler)
+
+    def test_failed_open_restores_python_sigint_handler(self):
+        original_handler = signal.getsignal(signal.SIGINT)
+        _SignalChangingFailingSensorClass.handler = lambda signum, frame: None
+        sensor = XenseSensor(
+            "LEFT001",
+            sensor_class=_SignalChangingFailingSensorClass,
+        )
+
+        try:
+            with self.assertRaisesRegex(TactileDeviceError, "camera open failed"):
+                sensor.open()
+            self.assertEqual(signal.getsignal(signal.SIGINT), original_handler)
+        finally:
+            signal.signal(signal.SIGINT, original_handler)
 
     def test_optional_outputs_are_requested_in_one_call(self):
         outputs = (
@@ -229,7 +274,7 @@ class RecordingTests(unittest.TestCase):
     def test_mock_recording_round_trip(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "recording"
-            with MockTactileSensor("MOCK_A") as sensor:
+            with SimulatedTactileSensor("MOCK_A") as sensor:
                 with TactileRecorder(directory, sensor_id=sensor.sensor_id) as recorder:
                     expected = [sensor.read() for _ in range(3)]
                     for sample in expected:
@@ -253,7 +298,7 @@ class RecordingTests(unittest.TestCase):
 
     def test_recorder_rejects_wrong_sensor(self):
         with tempfile.TemporaryDirectory() as temporary:
-            with MockTactileSensor("OTHER") as sensor:
+            with SimulatedTactileSensor("OTHER") as sensor:
                 sample = sensor.read()
             with TactileRecorder(temporary, sensor_id="EXPECTED") as recorder:
                 with self.assertRaises(TactileRecordingError):

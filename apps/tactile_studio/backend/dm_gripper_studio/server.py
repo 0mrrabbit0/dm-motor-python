@@ -64,6 +64,7 @@ class StudioBackendConfig:
     can_id: int
     master_id: int
     calibration_path: Path
+    friction_path: Path | None = None
 
 
 class JsonEmitter:
@@ -622,7 +623,12 @@ class MotorEngine(threading.Thread):
     def _connect(self) -> None:
         if self._controller is not None:
             return
-        from dm_gripper.runtime.maintenance import DmDevice, GripperController
+        from dm_gripper.runtime.maintenance import (
+            DmDevice,
+            GripperController,
+            MechanismType,
+            read_commissioning_mechanism,
+        )
 
         self._emitter.log("info", "正在打开 CAN-FD 1M / 5M")
         device = DmDevice()
@@ -648,12 +654,25 @@ class MotorEngine(threading.Thread):
             for _ in range(3):
                 device.disable(self._config.can_id)
                 time.sleep(0.005)
+            calibrated_mechanism = read_commissioning_mechanism(
+                self._config.calibration_path
+            )
             controller = GripperController(
-                device, self._config.can_id, self._config.master_id
+                device,
+                self._config.can_id,
+                self._config.master_id,
+                # An uncalibrated controller needs a provisional strategy for
+                # connection diagnostics only. The operator must select the
+                # real mechanism on the calibration page before motion starts.
+                mechanism=calibrated_mechanism or MechanismType.RACK_AND_PINION,
             )
             if self._config.calibration_path.is_file():
                 controller.load_calibration(str(self._config.calibration_path))
-            controller.load_friction()
+            if (
+                calibrated_mechanism is not None
+                and self._config.friction_path is not None
+            ):
+                controller.load_friction(str(self._config.friction_path))
             controller.enable()
         except Exception:
             if controller is not None:
@@ -714,12 +733,22 @@ class MotorEngine(threading.Thread):
         )
         return state
 
-    def _calibrate(self, *, stroke_mm: float | None) -> dict[str, Any]:
+    def _calibrate(
+        self,
+        *,
+        mechanism: str,
+        stroke_mm: float | None,
+    ) -> dict[str, Any]:
         controller = self._require_controller()
         self._abort_action.clear()
         self._emitter.emit("calibration_phase", phase="finding_limits")
         try:
             controller.disable()
+            controller.select_mechanism_for_calibration(mechanism)
+            if self._config.friction_path is not None:
+                # Validate the optional model against the page selection
+                # before the gripper starts moving toward a hard stop.
+                controller.load_friction(str(self._config.friction_path))
             controller.calibrate_auto(
                 stroke_mm=stroke_mm,
                 abort_requested=self._abort_action.is_set,
@@ -823,10 +852,18 @@ class MotorEngine(threading.Thread):
             return controller.close_gripper(arguments.get("force_limit"))
         if name == "torque":
             return controller.set_torque(arguments["value"])
-        if name == "hybrid":
-            return controller.grip_pct(arguments["opening"], arguments["force_limit"])
+        if name == "force_limited_position":
+            return controller.force_limited_move_to_pct(
+                arguments["opening"], arguments["force_limit"]
+            )
         if name == "calibrate":
-            return self._calibrate(stroke_mm=arguments.get("stroke_mm"))
+            mechanism = arguments.get("mechanism")
+            if mechanism not in {"rack_and_pinion", "lead_screw"}:
+                raise ValueError("标定前必须选择齿轮齿条或丝杠机构")
+            return self._calibrate(
+                mechanism=mechanism,
+                stroke_mm=arguments.get("stroke_mm"),
+            )
         if name == "measure_speed":
             return self._measure_speed()
         if name == "apply_parameters":
@@ -964,6 +1001,11 @@ class StudioServer:
                 "master_id": self._config.master_id,
                 "adapter_serial": self._config.adapter_serial,
                 "calibration_path": str(self._config.calibration_path),
+                "friction_path": (
+                    None
+                    if self._config.friction_path is None
+                    else str(self._config.friction_path)
+                ),
                 "tactile_source": (
                     "shared" if isinstance(self._tactile, SharedTactileEngine) else "direct"
                 ),

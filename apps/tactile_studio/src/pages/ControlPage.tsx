@@ -34,9 +34,8 @@ const parameterLabels: Record<string, string> = {
 const modeLabels: Record<string, string> = {
   position: "位置模式",
   torque: "扭矩模式",
-  hybrid: "力限位模式",
+  force_limited_position: "力矩限幅位置模式",
   tactile: "触觉位置模式",
-  tactile_torque: "触觉扭矩模式",
 };
 
 const stateLabels: Record<string, string> = {
@@ -52,7 +51,7 @@ export function ControlPage() {
   const [target, setTarget] = useState(50);
   const [duration, setDuration] = useState(1);
   const [torque, setTorque] = useState(0.35);
-  const [hybridOpening, setHybridOpening] = useState(8);
+  const [limitedOpening, setLimitedOpening] = useState(8);
   const [forceLimit, setForceLimit] = useState(0.6);
   const [parameters, setParameters] = useState<Record<string, number>>({});
   useEffect(() => {
@@ -122,10 +121,10 @@ export function ControlPage() {
                 <Button intent="quiet" disabled={!motorConnected} onClick={() => void sendCommand("torque", { value: torque })}>施加扭矩</Button>
               </div>
               <div>
-                <div className="section-title"><div><span className="eyebrow">HYBRID</span><h2>接触闭合</h2></div></div>
-                <Range label="目标开度" value={hybridOpening} min={0} max={100} step={1} suffix="%" onValueChange={setHybridOpening} />
+                <div className="section-title"><div><span className="eyebrow">EFFORT LIMIT</span><h2>接触闭合</h2></div></div>
+                <Range label="目标开度" value={limitedOpening} min={0} max={100} step={1} suffix="%" onValueChange={setLimitedOpening} />
                 <Range label="扭矩上限" value={forceLimit} min={0.05} max={2} step={0.05} suffix="Nm" onValueChange={setForceLimit} />
-                <Button intent="quiet" disabled={!motorConnected} onClick={() => void sendCommand("hybrid", { opening: hybridOpening, force_limit: forceLimit })}>力限位闭合</Button>
+                <Button intent="quiet" disabled={!motorConnected} onClick={() => void sendCommand("force_limited_position", { opening: limitedOpening, force_limit: forceLimit })}>力限位闭合</Button>
               </div>
             </div>
             <div className="hold-row">

@@ -1,5 +1,5 @@
 """
-DM4310 Gripper SDK — simple API for robotic arm end-effector.
+Hardware-neutral gripper API for robotic arm end-effectors.
 
 Usage:
     from dm_gripper import Gripper
@@ -12,15 +12,12 @@ Usage:
 """
 from __future__ import annotations
 
-import json
-import math
 import os
-import signal
-import threading
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from dm_gripper.api.config import HardwareConfig
 from dm_gripper.runtime import (
     open_motor_session,
     open_tactile_service,
@@ -28,37 +25,19 @@ from dm_gripper.runtime import (
 )
 
 if TYPE_CHECKING:
-    from dm_gripper.domain.control_models import (
+    from dm_gripper.core.control_models import (
         AdmittanceConfig,
         AdmittanceProfile,
         ForceGraspResult,
         SlipControlConfig,
         TactileControlState,
-        TactileGraspResult,
     )
 
 _PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_CALIBRATION_ENV = "DM_GRIPPER_CALIBRATION"
 _SOURCE_CALIB = os.path.join(
     os.path.dirname(os.path.dirname(_PKG_DIR)),
     "gripper_calibration.json",
 )
-_USER_CALIB = os.path.join(
-    os.path.expanduser("~"),
-    ".config",
-    "dm-gripper",
-    "gripper_calibration.json",
-)
-_SYSTEM_CALIB = "/etc/dm-gripper/gripper_calibration.json"
-
-
-def _default_calibration_path(device_id: str | None = None) -> str:
-    """Resolve an external calibration without binding it to the SDK wheel."""
-    return resolve_calibration(
-        None,
-        device_id=device_id,
-        source_checkout_path=_SOURCE_CALIB,
-    )
 
 
 def _resolve_calibration_path(
@@ -87,6 +66,8 @@ class Gripper:
             resolving a calibration from a configuration directory.
         friction_path: Optional friction model identified for this mechanism.
         auto_enable: Enable motor on init (default True)
+        hardware: Select registered motor and tactile adapter drivers. The
+            mechanism defaults to the value stored in the device calibration.
 
     Example::
 
@@ -107,23 +88,35 @@ class Gripper:
         auto_enable: bool = True,
         *,
         device_id: str | None = None,
+        hardware: HardwareConfig | None = None,
     ) -> None:
+        self._hardware = HardwareConfig() if hardware is None else hardware
+        if not isinstance(self._hardware, HardwareConfig):
+            raise TypeError("hardware must be a HardwareConfig")
         calib = _resolve_calibration_path(calib_path, device_id)
-        self._dev, self._ctrl = open_motor_session(
+        self._motor_session = open_motor_session(
+            driver=self._hardware.motor_driver,
             can_id=can_id,
             master_id=mst_id,
             adapter_serial=adapter_sn,
             calibration_path=calib,
+            mechanism=self._hardware.mechanism,
             friction_path=friction_path,
             auto_enable=auto_enable,
+            driver_options=self._hardware.motor_options,
         )
+        self._ctrl = self._motor_session.actuator
         self._tactile_service: Any | None = None
         self._calib_path = calib
 
     # ── Core API ──
 
-    def set_position(self, percent: float, force_limit: float | None = None,
-                     speed: float = 1.0):
+    def set_position(
+        self,
+        percent: float,
+        force_limit: float | None = None,
+        speed: float = 1.0,
+    ) -> None:
         """Move gripper to target opening.
 
         Args:
@@ -139,12 +132,12 @@ class Gripper:
 
         if force_limit is not None:
             force_limit = abs(force_limit)
-            self._ctrl.grip_pct(percent, force_limit)
+            self._ctrl.force_limited_move_to_pct(percent, force_limit)
         else:
-            duration = self._ctrl.move_duration / speed
+            duration = self._ctrl.default_move_duration_s / speed
             self._ctrl.move_to_pct(percent, duration=duration)
 
-    def set_torque(self, torque: float):
+    def set_torque(self, torque: float) -> None:
         """Constant torque mode.
 
         Args:
@@ -152,16 +145,14 @@ class Gripper:
                     negative = open direction.
         """
         self._stop_tactile_for_manual_command()
-        # Map user convention (positive=close) to motor direction
-        angle_sign = 1.0 if self._ctrl._angle_open > self._ctrl._angle_close else -1.0
-        self._ctrl.set_torque(-angle_sign * abs(torque) if torque > 0 else angle_sign * abs(torque))
+        self._ctrl.set_grip_torque(torque)
 
-    def stop(self):
+    def stop(self) -> None:
         """Stop and hold at current position."""
         self._stop_tactile_for_manual_command()
         self._ctrl.stop()
 
-    def get_state(self) -> dict:
+    def get_state(self) -> dict[str, Any]:
         """Get current gripper state.
 
         Returns:
@@ -169,7 +160,7 @@ class Gripper:
                 position: Opening percentage (0-100)
                 torque: Current torque (Nm)
                 velocity: Current velocity (rad/s)
-                mode: "position", "torque", "hybrid", or "tactile"
+                mode: "position", "torque", "force_limited_position", or "tactile"
                 is_moving: Whether gripper is in motion
                 error: Motor error code (1=OK, 0=disabled, 9=undervoltage)
                 temperature: Motor temperature (°C)
@@ -198,51 +189,36 @@ class Gripper:
             time.sleep(0.02)
         return False
 
-    # ── Tactile force-position control ──
+    # ── Tactile force control ──
 
     def connect_tactile(
         self,
-        left_serial: str,
-        right_serial: str,
+        left_sensor_id: str,
+        right_sensor_id: str,
         *,
         config_path: str,
         publish_stream: bool = True,
         stream_path: str | None = None,
     ) -> None:
-        """Connect two calibrated Xense sensors for continuous tactile control.
+        """Connect two calibrated tactile sensors through the selected adapter.
 
-        The configuration must explicitly match both serial numbers and carry
+        The configuration must explicitly match both sensor identities and carry
         validated force-axis, scale, bias, and safety parameters. By default,
-        a read-only local stream is published so DM Tactile Studio can observe
-        the same frames without opening either Xense device.
+        a read-only local stream is published so Tactile Studio can observe
+        the same frames without opening either device again.
         """
-        # XenseSDK installs a process-wide SIGINT handler while opening its
-        # cameras. It only prints "Interrupt signal (2) received" instead of
-        # raising KeyboardInterrupt, which can leave an application loop alive.
-        # Restore the handler owned by the Python application after all Xense
-        # initialization paths. signal.signal() is legal only in the main
-        # thread, so worker-thread users retain the platform's current handler.
-        previous_sigint_handler = (
-            signal.getsignal(signal.SIGINT)
-            if threading.current_thread() is threading.main_thread()
-            else None
+        self._connect_tactile_impl(
+            left_sensor_id,
+            right_sensor_id,
+            config_path=config_path,
+            publish_stream=publish_stream,
+            stream_path=stream_path,
         )
-        try:
-            self._connect_tactile_impl(
-                left_serial,
-                right_serial,
-                config_path=config_path,
-                publish_stream=publish_stream,
-                stream_path=stream_path,
-            )
-        finally:
-            if previous_sigint_handler is not None:
-                signal.signal(signal.SIGINT, previous_sigint_handler)
 
     def _connect_tactile_impl(
         self,
-        left_serial: str,
-        right_serial: str,
+        left_sensor_id: str,
+        right_sensor_id: str,
         *,
         config_path: str,
         publish_stream: bool,
@@ -252,45 +228,15 @@ class Gripper:
             raise RuntimeError("tactile sensors are already connected")
         service = open_tactile_service(
             self._ctrl,
-            left_serial,
-            right_serial,
+            left_sensor_id,
+            right_sensor_id,
+            driver=self._hardware.tactile_driver,
             config_path=config_path,
             publish_stream=publish_stream,
             stream_path=stream_path,
+            driver_options=self._hardware.tactile_options,
         )
         self._tactile_service = service
-
-    def grasp_tactile(
-        self,
-        target_opening_pct: float,
-        target_force_n: float,
-        max_force_n: float,
-        max_close_speed_pct_s: float = 20.0,
-        timeout_s: float = 5.0,
-        adaptive_slip: bool = True,
-    ) -> "TactileGraspResult":
-        """Close continuously toward both an opening and tactile-force target.
-
-        The call returns when a stable force is established, the requested
-        opening is reached without contact, a timeout occurs, or a fault is
-        detected. On success, tactile control remains active in the background.
-        """
-        from dm_gripper.domain.control_models import TactileGraspCommand
-
-        service = self._require_tactile_service()
-        try:
-            command = TactileGraspCommand(
-                target_opening_pct=float(target_opening_pct),
-                target_force_n=float(target_force_n),
-                max_force_n=float(max_force_n),
-                max_close_speed_pct_s=float(max_close_speed_pct_s),
-                timeout_s=float(timeout_s),
-                adaptive_slip=bool(adaptive_slip),
-            )
-        except (TypeError, ValueError) as exc:
-            raise ValueError(f"invalid tactile grasp arguments: {exc}") from exc
-        service.start_grasp(command)
-        return service.wait_for_result(timeout_s=timeout_s + 1.0)
 
     def grasp_force(
         self,
@@ -319,7 +265,7 @@ class Gripper:
             The first contact-acquisition result.  On success the force loop
             remains active in the background.
         """
-        from dm_gripper.domain.control_models import DirectForceGraspCommand
+        from dm_gripper.core.control_models import DirectForceGraspCommand
 
         service = self._require_tactile_service()
         try:
@@ -376,7 +322,7 @@ class Gripper:
         tactile grasp or release is active.
         """
 
-        from dm_gripper.domain.control_models import AdmittanceConfig
+        from dm_gripper.core.control_models import AdmittanceConfig
 
         service = self._require_tactile_service()
         base = (
@@ -429,25 +375,13 @@ class Gripper:
         )
         return service.configure_slip_control(configured)
 
-    def get_tactile_state(self) -> "TactileControlState":
-        """Return an immutable snapshot of tactile control and safety state."""
+    def get_force_state(self) -> "TactileControlState":
+        """Return the direct-force phase, force, torque, and safety snapshot."""
         if self._tactile_service is None:
-            from dm_gripper.domain.control_models import TactileControlState
+            from dm_gripper.core.control_models import TactileControlState
 
             return TactileControlState()
         return self._tactile_service.get_state()
-
-    def get_force_state(self) -> "TactileControlState":
-        """Return the direct-force phase, force, torque, and safety snapshot."""
-        return self.get_tactile_state()
-
-    def release_tactile(
-        self,
-        open_to_pct: float = 100.0,
-        max_open_speed_pct_s: float = 60.0,
-    ) -> None:
-        """Ramp tactile force down, then open using a bounded position move."""
-        self._require_tactile_service().release(open_to_pct, max_open_speed_pct_s)
 
     def release_force(
         self,
@@ -455,7 +389,7 @@ class Gripper:
         max_open_speed_pct_s: float = 60.0,
     ) -> None:
         """Ramp force down and leave direct-force control by opening safely."""
-        self.release_tactile(open_to_pct, max_open_speed_pct_s)
+        self._require_tactile_service().release(open_to_pct, max_open_speed_pct_s)
 
     def stop_tactile(self) -> None:
         """Cancel tactile closing and hold the current measured position."""
@@ -463,14 +397,16 @@ class Gripper:
             self._tactile_service.stop()
 
     def disconnect_tactile(self) -> None:
-        """Stop tactile control and release both Xense devices."""
+        """Stop tactile control and release both tactile sensors."""
         service, self._tactile_service = self._tactile_service, None
         if service is not None:
             service.close()
 
-    def _require_tactile_service(self):
+    def _require_tactile_service(self) -> Any:
         if self._tactile_service is None:
-            raise RuntimeError("tactile sensors are not connected; call connect_tactile() first")
+            raise RuntimeError(
+                "tactile sensors are not connected; call connect_tactile() first"
+            )
         return self._tactile_service
 
     def _stop_tactile_for_manual_command(self) -> None:
@@ -481,7 +417,7 @@ class Gripper:
 
     # ── Calibration ──
 
-    def calibrate(self, output_path: str | None = None):
+    def calibrate(self, output_path: str | None = None) -> None:
         """Interactive calibration. Finds mechanical limits and sets zero.
 
         Results replace the active external calibration unless ``output_path``
@@ -492,35 +428,24 @@ class Gripper:
             if output_path is None
             else os.path.abspath(os.path.expanduser(output_path))
         )
-        was_enabled = self._ctrl._enabled
-        if was_enabled:
-            self._ctrl.disable()
-        self._ctrl.calibrate_auto()
-        self._ctrl.save_calibration(destination)
+        self._ctrl.calibrate(destination)
         self._calib_path = destination
-        if was_enabled or True:
-            self._ctrl.enable()
 
     # ── Lifecycle ──
 
-    def close(self):
-        """Disable motor and close CAN connection."""
+    def close(self) -> None:
+        """Release tactile devices, disable the actuator and close its transport."""
         self.disconnect_tactile()
-        if self._ctrl:
-            try:
-                self._ctrl.disable()
-            except Exception:
-                pass
-        if self._dev:
-            self._dev.close()
+        if self._motor_session:
+            self._motor_session.close()
 
-    def __enter__(self):
+    def __enter__(self) -> Gripper:
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def __del__(self):
+    def __del__(self) -> None:
         try:
             self.close()
         except Exception:

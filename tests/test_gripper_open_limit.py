@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from dm_motor.gripper import GripperController, GripperMode
+from dm_gripper.core.kinematics import GripperCalibration, MechanismType
+from dm_gripper.hal.motor.damiao.controller import GripperController, GripperMode
 
 
 class _FakeDevice:
@@ -61,13 +62,23 @@ class GripperOpenLimitTests(unittest.TestCase):
     def setUp(self):
         self.device = _FakeDevice()
         self.controller = GripperController(self.device, can_id=1, mst_id=0x11)
-        self.controller._calibrated = True
-        self.controller._angle_close = 0.0
-        self.controller._angle_open = 4.0
+        self.controller._set_calibration(
+            GripperCalibration(MechanismType.RACK_AND_PINION, 0.0, 4.0)
+        )
         self.controller._ensure_loop = lambda: None
 
     def test_full_open_target_stays_inside_calibrated_hard_stop(self):
         self.assertAlmostEqual(self.controller._clamp_angle(4.0), 3.98)
+
+    def test_reported_opening_is_saturated_to_calibrated_physical_range(self):
+        self.controller._set_calibration(
+            GripperCalibration(MechanismType.RACK_AND_PINION, 0.0, 4.0, 50.0)
+        )
+
+        self.assertEqual(self.controller._rad_to_pct(-0.2), 0.0)
+        self.assertEqual(self.controller._rad_to_pct(4.4), 100.0)
+        self.assertEqual(self.controller._rad_to_mm(-0.2), 0.0)
+        self.assertEqual(self.controller._rad_to_mm(4.4), 50.0)
 
     def test_repeated_position_target_does_not_restart_trajectory(self):
         self.controller._target_angle = self.controller._safe_open_angle()
@@ -192,72 +203,11 @@ class GripperOpenLimitTests(unittest.TestCase):
         self.assertEqual(command["dq"], 0.0)
         self.assertEqual(command["tau"], 0.0)
 
-    def test_tactile_torque_maps_closing_positive_and_is_watchdog_protected(self):
-        self.controller._pos = 2.0
-        self.controller.set_tactile_torque_reference(0.08, kd=0.2)
-        reference = (
-            self.controller._tactile_torque_reference_nm,
-            self.controller._tactile_torque_kd,
-            self.controller._tactile_torque_reference_time,
-            self.controller._tactile_torque_reference_timeout_s,
-        )
-
-        self.controller._step_tactile_torque(*reference)
-        self.assertAlmostEqual(self.device.commands[-1]["tau"], -0.08)
-
-        self.controller._step_tactile_torque(-0.08, 0.2, 0.0, 0.1)
-        self.assertEqual(self.device.commands[-1]["tau"], 0.0)
-
-    def test_tactile_torque_supports_bounded_closing_velocity(self):
-        self.controller._pos = 2.0
-        self.controller.set_tactile_torque_reference(
-            0.08,
-            close_speed_pct_s=2.0,
-            kd=0.5,
-        )
-        reference = (
-            self.controller._tactile_torque_reference_nm,
-            self.controller._tactile_torque_kd,
-            self.controller._tactile_torque_reference_time,
-            self.controller._tactile_torque_reference_timeout_s,
-            self.controller._tactile_torque_reference_velocity,
-        )
-
-        self.controller._step_tactile_torque(*reference)
-
-        command = self.device.commands[-1]
-        self.assertAlmostEqual(command["tau"], -0.08)
-        self.assertAlmostEqual(command["dq"], -0.08)
-
-    def test_tactile_torque_velocity_is_blocked_at_close_limit(self):
-        self.controller._pos = self.controller._angle_close
-        self.controller._step_tactile_torque(
-            -0.08,
-            0.5,
-            1e20,
-            0.1,
-            -0.08,
-        )
-
-        command = self.device.commands[-1]
-        self.assertEqual(command["tau"], 0.0)
-        self.assertEqual(command["dq"], 0.0)
-
-    def test_tactile_torque_is_blocked_at_both_calibrated_limits(self):
-        self.controller._pos = self.controller._safe_open_angle()
-        self.controller._step_tactile_torque(0.08, 0.1, 1e20, 0.1)
-        self.assertEqual(self.device.commands[-1]["tau"], 0.0)
-
-        self.controller._pos = self.controller._angle_close
-        self.controller._step_tactile_torque(-0.08, 0.1, 1e20, 0.1)
-        self.assertEqual(self.device.commands[-1]["tau"], 0.0)
-
     def test_control_loop_converts_send_exception_to_fault(self):
         controller = GripperController(_FailingControlDevice(), can_id=1, mst_id=0x11)
-        controller._calibrated = True
-        controller._angle_close = 0.0
-        controller._angle_open = 4.0
-        controller._stroke_mm = 50.0
+        controller._set_calibration(
+            GripperCalibration(MechanismType.RACK_AND_PINION, 0.0, 4.0, 50.0)
+        )
         controller._running = True
         controller._enabled = True
 
@@ -272,7 +222,7 @@ class GripperOpenLimitTests(unittest.TestCase):
         controller = GripperController(_NoFeedbackDevice(), can_id=1, mst_id=0x11)
 
         with (
-            patch("dm_motor.gripper.time.sleep"),
+            patch("dm_gripper.hal.motor.damiao.controller.time.sleep"),
             self.assertRaisesRegex(RuntimeError, "MST_ID 0x11"),
         ):
             controller.enable()

@@ -1,15 +1,15 @@
 import unittest
 
-from dm_tactile import (
+from dm_gripper.core.control.direct_force import DirectForceController
+from dm_gripper.core.control_models import (
     AdmittanceConfig,
     AdmittanceProfile,
-    DirectForceController,
     DirectForceControllerConfig,
     DirectForceGraspCommand,
     DirectForcePhase,
     SlipControlConfig,
     TactileControlError,
-    TactileControllerConfig,
+    TactileRuntimeConfig,
     TactileObservation,
 )
 
@@ -57,12 +57,10 @@ class ContinuousForceAdmittanceTests(unittest.TestCase):
             motor_torque_limit_nm=0.25,
             slip_target_multiplier=2.0,
         )
-        self.safety = TactileControllerConfig(
+        self.safety = TactileRuntimeConfig(
             max_tactile_age_ms=100.0,
             force_tolerance_n=0.03,
             force_stable_time_s=0.02,
-            max_acceleration_pct_s2=300.0,
-            max_safety_deceleration_pct_s2=1200.0,
         )
         self.command = DirectForceGraspCommand(
             target_force_n=0.3,
@@ -111,7 +109,7 @@ class ContinuousForceAdmittanceTests(unittest.TestCase):
             now_s=time_s,
         )
 
-    def test_no_r0_verified_gate_is_required(self):
+    def test_validated_sensor_config_is_sufficient(self):
         controller = self._new_controller()
 
         output = self._step(controller, 0.01, 0.0)

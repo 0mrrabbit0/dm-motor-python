@@ -1,10 +1,10 @@
-import unittest
-import time
 import os
+import time
+import unittest
 from unittest.mock import patch
 
-import dm_motor.sdk as sdk
-import dm_gripper.gripper as gripper_sdk
+import dm_gripper.api.client as gripper_sdk
+from dm_gripper.hal.motor.damiao import device as motor_device
 
 
 class _FakeUsbClass:
@@ -48,11 +48,11 @@ class DmDeviceOpenTests(unittest.TestCase):
         _FakeUsbClass.calls.clear()
 
     def test_none_serial_is_resolved_before_vendor_open(self):
-        device = sdk.DmDevice()
+        device = motor_device.DmDevice()
         with (
-            patch.object(sdk, "_UsbClass", _FakeUsbClass),
-            patch.object(sdk, "_find_dm_adapter_serial", return_value="AUTO-SN"),
-            patch.object(sdk.time, "sleep"),
+            patch.object(motor_device, "_UsbClass", _FakeUsbClass),
+            patch.object(motor_device, "_find_dm_adapter_serial", return_value="AUTO-SN"),
+            patch.object(motor_device.time, "sleep"),
         ):
             device.open()
 
@@ -62,11 +62,11 @@ class DmDeviceOpenTests(unittest.TestCase):
         )
 
     def test_explicit_serial_is_forwarded_unchanged(self):
-        device = sdk.DmDevice()
+        device = motor_device.DmDevice()
         with (
-            patch.object(sdk, "_UsbClass", _FakeUsbClass),
-            patch.object(sdk, "_find_dm_adapter_serial") as auto_discovery,
-            patch.object(sdk.time, "sleep"),
+            patch.object(motor_device, "_UsbClass", _FakeUsbClass),
+            patch.object(motor_device, "_find_dm_adapter_serial") as auto_discovery,
+            patch.object(motor_device.time, "sleep"),
         ):
             device.open(sn="TEST-SN")
 
@@ -77,11 +77,11 @@ class DmDeviceOpenTests(unittest.TestCase):
         auto_discovery.assert_not_called()
 
     def test_vendor_timeout_path_is_retried_once(self):
-        device = sdk.DmDevice()
+        device = motor_device.DmDevice()
         hardware = _TransientWriteFailure()
         device._hw = hardware
 
-        with patch.object(sdk.time, "sleep"):
+        with patch.object(motor_device.time, "sleep"):
             device.send(0x01, [0] * 8)
 
         self.assertEqual(hardware.calls, 2)
@@ -89,13 +89,13 @@ class DmDeviceOpenTests(unittest.TestCase):
         self.assertEqual(device.sent_count, 1)
 
     def test_repeated_vendor_timeout_becomes_communication_error(self):
-        device = sdk.DmDevice()
+        device = motor_device.DmDevice()
         hardware = _PermanentWriteFailure()
         device._hw = hardware
 
         with (
-            patch.object(sdk.time, "sleep"),
-            self.assertRaisesRegex(sdk.DmCommunicationError, "after 2 attempt"),
+            patch.object(motor_device.time, "sleep"),
+            self.assertRaisesRegex(motor_device.DmCommunicationError, "after 2 attempt"),
         ):
             device.send(0x01, [0] * 8)
 
@@ -111,7 +111,7 @@ class DmDeviceOpenTests(unittest.TestCase):
                 self.endpoint = endpoint
 
         usb_device = UsbDevice()
-        sdk._install_pyusb_clear_halt_compat()
+        motor_device._install_pyusb_clear_halt_compat()
 
         import usb.util
 
@@ -126,7 +126,7 @@ class DmDeviceOpenTests(unittest.TestCase):
             head = Head()
             data = bytes([0x10, 0x80, 0x00, 0x80, 0x08, 0x00, 25, 25])
 
-        device = sdk.DmDevice()
+        device = motor_device.DmDevice()
         before = time.monotonic()
         device._on_rx(Frame())
         feedback, received_s = device.get_feedback_snapshot(0x11)
@@ -134,37 +134,6 @@ class DmDeviceOpenTests(unittest.TestCase):
         self.assertIsNotNone(feedback)
         self.assertIsNotNone(received_s)
         self.assertGreaterEqual(received_s, before)
-
-    def test_environment_calibration_has_priority(self):
-        with (
-            patch.dict(os.environ, {"DM_GRIPPER_CALIBRATION": "~/motor-a.json"}),
-            patch.object(gripper_sdk.os.path, "isfile", return_value=True),
-        ):
-            selected = gripper_sdk._default_calibration_path()
-
-        self.assertEqual(selected, os.path.abspath(os.path.expanduser("~/motor-a.json")))
-
-    def test_source_checkout_prefers_live_gripper_calibration(self):
-        existing = {gripper_sdk._SOURCE_CALIB}
-        with (
-            patch.dict(os.environ, {}, clear=True),
-            patch.object(
-                gripper_sdk.os.path,
-                "isfile",
-                side_effect=lambda path: path in existing,
-            ),
-        ):
-            selected = gripper_sdk._default_calibration_path()
-
-        self.assertEqual(selected, gripper_sdk._SOURCE_CALIB)
-
-    def test_installed_package_requires_external_calibration(self):
-        with (
-            patch.dict(os.environ, {}, clear=True),
-            patch.object(gripper_sdk.os.path, "isfile", return_value=False),
-            self.assertRaisesRegex(FileNotFoundError, "DM_GRIPPER_CALIBRATION"),
-        ):
-            gripper_sdk._default_calibration_path()
 
 
 if __name__ == "__main__":

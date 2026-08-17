@@ -102,7 +102,6 @@ class TactileForceCalibrationTests(unittest.TestCase):
                 known_force=None,
                 output=output,
                 samples=30,
-                verified_max_speed=5.0,
                 max_force=4.0,
                 overwrite=False,
             )
@@ -134,26 +133,6 @@ class TactileForceCalibrationTests(unittest.TestCase):
             data = json.loads(output.read_text(encoding="utf-8"))
             self.assertTrue(data["left"]["validated"])
             self.assertTrue(data["right"]["normal_force_absolute"])
-
-    def test_grasp_example_missing_config_fails_before_gripper_creation(self):
-        grasp_path = EXAMPLE.with_name("08_tactile_force_position_grasp.py")
-        spec = importlib.util.spec_from_file_location("tactile_grasp_example", grasp_path)
-        module = importlib.util.module_from_spec(spec)
-        assert spec.loader is not None
-        spec.loader.exec_module(module)
-        with tempfile.TemporaryDirectory() as temporary:
-            missing = Path(temporary) / "missing.json"
-            args = mock.Mock(
-                config=str(missing),
-                left="LEFT",
-                right="RIGHT",
-            )
-            with mock.patch.object(module, "parse_args", return_value=args):
-                with mock.patch.object(module, "Gripper") as gripper:
-                    with self.assertRaises(SystemExit):
-                        module.main()
-                    gripper.assert_not_called()
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from dm_gripper.domain.tactile_models import TactileOutput, TactileSample
+from dm_gripper.core.tactile_models import TactileOutput, TactileSample
 from .visualization import _as_bgr, _depth_image, _force_image, _vector_image
 
 

@@ -11,13 +11,19 @@ from unittest.mock import patch
 
 import numpy as np
 
-from dm_tactile import InferenceBackend, MockTactileSensor, TactileOutput, TactileSample
-from dm_tactile.studio_server import (
+from apps.tactile_studio.backend.dm_gripper_studio.server import (
     JsonEmitter,
+    MotorEngine,
     StudioBackendConfig,
     TactileEngine,
     _vector_image,
     sample_payload,
+)
+from apps.tactile_studio.backend.dm_gripper_studio.simulation import SimulatedTactileSensor
+from dm_gripper.core.tactile_models import (
+    InferenceBackend,
+    TactileOutput,
+    TactileSample,
 )
 
 
@@ -25,8 +31,35 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class TactileStudioProtocolTests(unittest.TestCase):
+    def test_calibration_requires_mechanism_from_the_page(self):
+        config = StudioBackendConfig(
+            history_seconds=12.0,
+            record_directory=None,
+            max_frames=0,
+            paced_source=False,
+            adapter_serial=None,
+            can_id=1,
+            master_id=17,
+            calibration_path=ROOT / "gripper_calibration.json",
+        )
+        engine = MotorEngine(config, JsonEmitter())
+        engine._controller = object()
+
+        with self.assertRaisesRegex(ValueError, "标定前必须选择"):
+            engine._execute("calibrate", {"stroke_mm": 50.0})
+
+        with patch.object(engine, "_calibrate", return_value={}) as calibrate:
+            engine._execute(
+                "calibrate",
+                {"mechanism": "lead_screw", "stroke_mm": 50.0},
+            )
+        calibrate.assert_called_once_with(
+            mechanism="lead_screw",
+            stroke_mm=50.0,
+        )
+
     def test_slow_display_encoding_does_not_backpressure_acquisition(self):
-        source = MockTactileSensor("FAST")
+        source = SimulatedTactileSensor("FAST")
         config = StudioBackendConfig(
             history_seconds=12.0,
             record_directory=None,
@@ -48,7 +81,10 @@ class TactileStudioProtocolTests(unittest.TestCase):
         with (
             patch.object(emitter, "emit"),
             patch.object(emitter, "log"),
-            patch("dm_tactile.studio_server.sample_payload", side_effect=slow_payload),
+            patch(
+                "apps.tactile_studio.backend.dm_gripper_studio.server.sample_payload",
+                side_effect=slow_payload,
+            ),
         ):
             engine.run()
         elapsed = time.monotonic() - started
@@ -151,7 +187,7 @@ class TactileStudioProtocolTests(unittest.TestCase):
         process = subprocess.Popen(
             (
                 sys.executable,
-                str(ROOT / "examples/07_tactile_viewer.py"),
+                str(ROOT / "apps/tactile_studio/launch.py"),
                 "--backend",
                 "--mock",
                 "--mock-sensors",
