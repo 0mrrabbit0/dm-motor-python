@@ -1,5 +1,8 @@
 import builtins
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from dm_motor.gripper import GripperController
@@ -46,6 +49,37 @@ class _FakeDevice:
 
 
 class GripperCalibrationTests(unittest.TestCase):
+    def test_external_calibration_rejects_zero_travel(self):
+        device = _FakeDevice()
+        controller = GripperController(device, can_id=1, mst_id=0x11)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "gripper_calibration.json"
+            path.write_text(
+                json.dumps(
+                    {"angle_close": 0.0, "angle_open": 0.0, "stroke_mm": None}
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "travel must be non-zero"):
+                controller.load_calibration(str(path))
+
+    def test_external_calibration_accepts_unknown_mm_stroke(self):
+        device = _FakeDevice()
+        controller = GripperController(device, can_id=1, mst_id=0x11)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "gripper_calibration.json"
+            path.write_text(
+                json.dumps(
+                    {"angle_close": 0.0, "angle_open": 7.5, "stroke_mm": None}
+                ),
+                encoding="utf-8",
+            )
+            controller.load_calibration(str(path))
+
+        self.assertEqual(controller._angle_close, 0.0)
+        self.assertEqual(controller._angle_open, 7.5)
+        self.assertIsNone(controller._stroke_mm)
+
     def test_reseeks_closed_limit_before_setting_zero(self):
         clock = _Clock()
         device = _FakeDevice()

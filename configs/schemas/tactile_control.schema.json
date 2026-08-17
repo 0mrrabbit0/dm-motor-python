@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uptec:dm-gripper:schema:tactile-control:v1",
+  "title": "DM gripper tactile control configuration",
+  "type": "object",
+  "required": ["schema_version", "left", "right", "controller", "direct_force"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "left": {"$ref": "#/$defs/sensor"},
+    "right": {"$ref": "#/$defs/sensor"},
+    "controller": {"type": "object"},
+    "direct_force": {"type": "object"}
+  },
+  "$defs": {
+    "sensor": {
+      "type": "object",
+      "required": [
+        "serial_number",
+        "validated",
+        "normal_axis",
+        "force_bias_raw",
+        "force_scale_n_per_raw"
+      ],
+      "properties": {
+        "serial_number": {"type": "string", "minLength": 1},
+        "validated": {"type": "boolean"},
+        "normal_axis": {"type": "integer", "minimum": 0, "maximum": 2},
+        "force_bias_raw": {"$ref": "#/$defs/vector3"},
+        "force_scale_n_per_raw": {"$ref": "#/$defs/vector3"},
+        "normal_force_absolute": {"type": "boolean"},
+        "depth_zero_raw": {"type": ["number", "null"]},
+        "depth_sign": {"type": "number"},
+        "depth_scale_mm_per_raw": {"type": "number"}
+      },
+      "additionalProperties": true
+    },
+    "vector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {"type": "number"}
+    }
+  },
+  "additionalProperties": true
+}

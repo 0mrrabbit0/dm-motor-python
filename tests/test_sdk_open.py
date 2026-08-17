@@ -1,5 +1,6 @@
 import unittest
 import time
+import os
 from unittest.mock import patch
 
 import dm_motor.sdk as sdk
@@ -134,17 +135,36 @@ class DmDeviceOpenTests(unittest.TestCase):
         self.assertIsNotNone(received_s)
         self.assertGreaterEqual(received_s, before)
 
+    def test_environment_calibration_has_priority(self):
+        with (
+            patch.dict(os.environ, {"DM_GRIPPER_CALIBRATION": "~/motor-a.json"}),
+            patch.object(gripper_sdk.os.path, "isfile", return_value=True),
+        ):
+            selected = gripper_sdk._default_calibration_path()
+
+        self.assertEqual(selected, os.path.abspath(os.path.expanduser("~/motor-a.json")))
+
     def test_source_checkout_prefers_live_gripper_calibration(self):
-        with patch.object(gripper_sdk.os.path, "isfile", return_value=True):
+        existing = {gripper_sdk._SOURCE_CALIB}
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(
+                gripper_sdk.os.path,
+                "isfile",
+                side_effect=lambda path: path in existing,
+            ),
+        ):
             selected = gripper_sdk._default_calibration_path()
 
         self.assertEqual(selected, gripper_sdk._SOURCE_CALIB)
 
-    def test_installed_package_falls_back_to_bundled_calibration(self):
-        with patch.object(gripper_sdk.os.path, "isfile", return_value=False):
-            selected = gripper_sdk._default_calibration_path()
-
-        self.assertEqual(selected, gripper_sdk._BUNDLED_CALIB)
+    def test_installed_package_requires_external_calibration(self):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(gripper_sdk.os.path, "isfile", return_value=False),
+            self.assertRaisesRegex(FileNotFoundError, "DM_GRIPPER_CALIBRATION"),
+        ):
+            gripper_sdk._default_calibration_path()
 
 
 if __name__ == "__main__":

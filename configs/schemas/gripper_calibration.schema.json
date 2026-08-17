@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uptec:dm-gripper:schema:gripper-calibration:v1",
+  "title": "DM gripper calibration",
+  "type": "object",
+  "required": ["angle_close", "angle_open", "stroke_mm"],
+  "properties": {
+    "schema_version": {"type": "integer", "minimum": 1},
+    "device_id": {"type": "string", "minLength": 1},
+    "motor": {
+      "type": "object",
+      "required": ["serial_number", "can_id"],
+      "properties": {
+        "serial_number": {"type": "string", "minLength": 1},
+        "can_id": {"type": "integer", "minimum": 0, "maximum": 536870911}
+      },
+      "additionalProperties": false
+    },
+    "created_at": {"type": "string", "format": "date-time"},
+    "created_by_sdk": {"type": "string", "minLength": 1},
+    "angle_close": {"type": "number"},
+    "angle_open": {"type": "number"},
+    "stroke_mm": {"type": ["number", "null"], "exclusiveMinimum": 0}
+  },
+  "additionalProperties": true
+}
