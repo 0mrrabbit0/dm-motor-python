@@ -1,105 +1,137 @@
-# dm-motor-python
+# DM Gripper SDK
 
-达妙 DM-J4310 齿轮齿条平行夹爪的 Python SDK，支持位置/转矩控制、双千觉光子触觉采集以及未知物体宽度下的直接恒力抓取。
+面向 DM-J4310 齿轮齿条平行夹爪的 Python SDK。项目统一提供位置/转矩控制、双千觉光子触觉采集、未知物体宽度下的连续恒力抓取，以及配套标定、辨识和可视化工具。
 
-基于达妙官方的 `DM_DeviceSDK`(`libdm_device.so` / `dm_device.dll`),用 Python ctypes 包装,绕过官方 Python 例程对老 SDK 的依赖,**与最新版适配器固件(1006+)和 DMTool 完全兼容**。
+当前 SDK 版本为 `0.2.1`。客户公共入口统一为 `dm_gripper`；`dm_motor` 和 `dm_tactile` 仅作为现有程序的兼容命名空间保留。
 
-测试硬件:**DM-USB2FDCAN 适配器 + DM-J4310-2EC 电机(固件 V5017_04)**,在 5Mbps CAN-FD 下可达 1kHz 控制频率。
+## 主要能力
 
----
+- 位置、限力位置和恒转矩控制；
+- 外置、可按设备切换的夹爪标定，不再把某台电机的标定封入 wheel/`.so`；
+- 双 Xense 触觉采集、同步、记录和回放；
+- 连续变阻尼导纳控制：自由空间快速闭合、接触后恒力、物体撤走后自动继续搜索；
+- 动态目标力、滑移抑制和可配置导纳参数；
+- Tactile Studio 双传感器图像、力曲线、控制和诊断；
+- 基础版与 `tactile-gpu` 版共享一份源码、一个版本和一个二进制 SDK。
 
-## 项目结构
+## 支持环境
 
+| 项目 | 已验证基线 |
+| --- | --- |
+| 操作系统 | Ubuntu 22.04 LTS x86_64 |
+| Python | CPython 3.10 |
+| 夹爪电机 | DM-J4310-2EC |
+| CAN-FD | 仲裁域 1 Mbps，数据域 5 Mbps |
+| 适配器 | DM-USB2FDCAN |
+| 触觉传感器 | 双千觉光子触觉，XenseSDK 2.1.2 |
+| GPU 推理 | ONNX Runtime GPU 1.20.0；CUDA/cuDNN 版本见锁文件 |
+
+仓库中的 `usb_class` 是 CPython 3.10/Linux x86_64 二进制扩展。Python 3.11/3.12、Windows 和 ARM64 不在当前正式交付范围内。
+
+## 仓库结构
+
+```text
+├── src/dm_gripper/            # 唯一 SDK 实现
+│   ├── api/                   # 稳定客户 API
+│   ├── domain/                # 控制律、模型和错误；不依赖硬件
+│   ├── application/           # 抓取、同步、记录等用例
+│   ├── ports/                 # 电机和触觉协议
+│   ├── adapters/              # 达妙、Xense 和 JSON 配置适配器
+│   └── runtime/               # 硬件装配和工程运行时
+├── src/dm_motor/              # 旧电机命名空间兼容层
+├── src/dm_tactile/            # 旧触觉命名空间兼容层
+├── apps/tactile_studio/       # React/Tauri 桌面应用及专属后端
+├── configs/                   # 配置模板和 JSON Schema
+├── examples/                  # 可运行示例
+├── packaging/profiles/        # basic / tactile-gpu / studio 交付配置
+├── third_party/               # 经登记的供应商依赖
+├── tools/dev/                 # 不进入客户交付的开发工具
+├── tests/                     # 单元、契约和集成回归
+└── docs/                      # API、指南、运维、架构和研究文档
 ```
-├── src/dm_motor/          # 核心库（pip install -e . 后可 import）
-│   ├── __init__.py
-│   ├── sdk.py                 # 底层 CAN 通信 + 4 种控制模式
-│   └── gripper.py             # 夹爪控制器（力位混合）
-├── examples/              # 使用示例
-│   ├── classic_can_mit.py     # 1Mbps 经典 CAN MIT 模式
-│   ├── canfd_vel.py           # 5Mbps CAN-FD VEL 模式
-│   ├── canfd_mit.py           # 5Mbps CAN-FD MIT 模式（推荐起点）
-│   └── gripper_demo.py        # 夹爪三模式交互 demo
-├── tools/                 # 实用工具
-│   ├── set_baud.py            # 写电机波特率到 flash
-│   ├── read_params.py         # 读电机关键寄存器
-│   ├── probe_one.py           # 单组合 CAN-FD 参数探测
-│   └── probe_runner.sh        # 批量探测 runner
-├── vendor/                # 第三方二进制依赖
-│   └── dm_device_sdk/         # 达妙 DM_DeviceSDK (v1.1.0)
-│       ├── include/               # C 头文件 (dmcan.h)
-│       └── linux/{x86_64,arm64}/  # 平台原生 .so
-├── docs/                  # 文档
-│   ├── learning_notes.md      # CAN/CAN-FD 系统学习笔记
-│   ├── troubleshooting.md     # 实战故障排查文档
-│   ├── gripper_design.md      # 夹爪控制设计文档
-│   └── CHANGELOG.md           # 版本变更记录
-└── pyproject.toml         # 项目元数据
-```
 
----
+详细的依赖方向和迁移决策见[目标架构](docs/architecture/target.md)。
 
-## 快速开始
+## 环境部署
 
-### 前置硬件
-
-- 达妙 USB-CANFD 适配器(VID 0x34B7 / PID 0x6877),固件版本 1006(出厂值)
-- DM-J4310-2EC 电机(或类似的 DM 系列),固件 V5017_04
-- 24V 电源(隔离)
-- CAN 接线:H/L 三线,**适配器 GND ↔ 24V 电源负极**(信号共地必须接)
-- 终端电阻:适配器内置 120Ω,电机端外接 120Ω → 总线电阻 ~60Ω
-
-### 软件依赖(WSL/Linux)
-
-| 依赖 | 来源 | 安装 |
-|---|---|---|
-| `libdm_device.so` | 已内置于 `vendor/dm_device_sdk/` | 无需额外操作 |
-| `libusb 1.0` | 系统包管理器 | `sudo apt install libusb-1.0-0-dev` |
-| PyUSB | PyPI | 安装本项目时自动安装 |
-| CPython 3.10 | system 或 conda | `usb_class` 是 CPython 3.10 ABI 的二进制扩展 |
-
-SDK 二进制文件已放在 `vendor/dm_device_sdk/linux/{x86_64,arm64}/`,代码会自动检测平台架构加载对应 `.so`。当前随仓库提供的 `usb_class.cpython-310-*.so` 只能由 CPython 3.10 加载，Python 3.11 及以上不兼容。`libusb` 也会自动从 `LD_LIBRARY_PATH`、conda 环境、系统路径中搜索。
-
-详细环境配置见 [`docs/troubleshooting.md` 第 7-9 条](docs/troubleshooting.md)。
-
-### 安装
+基础控制开发环境：
 
 ```bash
-# 在项目根目录创建 Python 3.10 环境并以可编辑模式安装
-/usr/bin/python3.10 -m venv .venv
+python3.10 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
-安装后即可在任意位置 `from dm_motor import DmDevice`。
-
-### 触觉与夹爪可视化应用
-
-安装 Python 触觉依赖和 Tauri/React 前端后，可启动原生桌面工作台：
+视触觉开发使用已固定的 `dm_xense` 环境：
 
 ```bash
+conda activate dm_xense
 python -m pip install -e '.[tactile]'
-cd studio && npm install && cd ..
-PYTHONPATH=src python examples/07_tactile_viewer.py --inference
+python scripts/check_tactile_environment.py
 ```
 
-应用采用 Tauri 2 + React 19，包含双传感器表面/深度/力场/矢量视图、合力曲线、夹爪位置/扭矩/混合控制、机械限位标定、空载速度测试、参数可视化、记录和设备诊断。无硬件预览可使用 `--mock --mock-sensors 2 --inference`。详细说明见 [`docs/tactile_studio.md`](docs/tactile_studio.md)。
+正式客户交付使用 `packaging/profiles/tactile-gpu.toml` 生成的一键安装包；不要求客户从源码安装。环境锁定值和 GPU 检查见[运行环境说明](docs/operations/tactile_runtime_environment.md)。
 
-### 直接视触觉恒力抓取
+## 配置每台夹爪
 
-正式力控接口不需要目标开口、物体宽度或接触状态机。自由运动、接触、恒力保持和物体撤走始终执行同一条连续变阻尼导纳控制律。
+标定是设备数据，不是 SDK 程序文件。最直接的使用方式是显式传入：
 
 ```python
 from dm_gripper import Gripper
 
-with Gripper() as gripper:
+with Gripper(calib_path="/opt/my-robot/gripper_calibration.json") as gripper:
+    print(gripper.get_state())
+```
+
+也可以设置 `DM_GRIPPER_CALIBRATION`，或者按设备建立配置目录：
+
+```text
+~/.config/dm-gripper/
+├── active-device.json
+└── devices/
+    └── gripper-001/
+        └── gripper_calibration.json
+```
+
+设置 `DM_GRIPPER_CONFIG_DIR` 可替换默认根目录；`Gripper(device_id="gripper-001")` 可显式选择设备。带 `device_id` 元数据的标定如果与请求设备不一致会被拒绝。旧版无身份字段的标定仍保持兼容。
+
+模板和格式定义位于 [`configs/examples`](configs/examples) 与 [`configs/schemas`](configs/schemas)。更换电机后只需替换或新增设备标定，无需重新构建 SDK。
+
+## 快速开始
+
+### 位置控制
+
+```python
+from dm_gripper import Gripper
+
+with Gripper(calib_path="gripper_calibration.json") as gripper:
+    gripper.set_position(100, speed=0.8)
+    if not gripper.wait_until_reached(timeout=5.0):
+        raise TimeoutError("gripper did not reach the requested opening")
+    print(gripper.get_state())
+```
+
+键盘位置控制示例：
+
+```bash
+python examples/05_keyboard_position_control.py \
+  --calibration gripper_calibration.json
+```
+
+### 连续触觉恒力抓取
+
+```python
+from dm_gripper import Gripper
+
+with Gripper(calib_path="gripper_calibration.json") as gripper:
     gripper.connect_tactile(
         "OG001765",
         "OG001764",
         config_path="tactile_control.json",
     )
     result = gripper.grasp_force(
-        target_force_n=0.3,
+        target_force_n=0.30,
         timeout_s=15.0,
         slip_control=False,
         tactile_failure_policy="release",
@@ -107,85 +139,76 @@ with Gripper() as gripper:
     print(result)
 ```
 
-R0 辨识现在是可选的机构能力审计，不再作为运行门禁。连续控制算法、参数和 API 见 [`docs/direct_tactile_force_api.md`](docs/direct_tactile_force_api.md)，运行示例见 [`examples/10_direct_tactile_force_grasp.py`](examples/10_direct_tactile_force_grasp.py)。
-
-没有外部测力计或标准弹簧时，可运行在机 R0 自辨识程序。它以千觉出厂
-`ForceResultant` 为力基准，只需一个普通平整物体，自动生成原始 CSV、审核报告和候选配置：
+完整示例：
 
 ```bash
-python3 scripts/identify_rack_pinion_r0.py \
+python examples/10_direct_tactile_force_grasp.py \
   --left OG001765 \
   --right OG001764 \
-  --config tactile_control.json
+  --config tactile_control.json \
+  --force 0.30 \
+  --timeout 15
 ```
 
-详细安全流程、输出和 `--apply` 使用方法见
-[`docs/r0_self_identification.md`](docs/r0_self_identification.md)。
+控制律、参数单位和异常语义见[直接恒力 API 指南](docs/guides/direct_tactile_force_api.md)。
 
-### 跑通 5M CAN-FD MIT 模式控制
+### Tactile Studio
 
 ```bash
-# 适配器先 attach 到 WSL: usbipd attach --wsl --busid <id>
-LD_LIBRARY_PATH=/home/ubuntu/miniforge3/lib python -u examples/canfd_mit.py
+cd apps/tactile_studio
+npm install
+cd ../..
+PYTHONPATH=src python examples/07_tactile_viewer.py
 ```
 
-电机会以约 2 rad/s 转 3 秒,实时打印位置/速度/扭矩反馈。
+默认桌面模式订阅当前控制程序发布的只读触觉流，不重复占用 Xense 设备；独立采集时显式使用 `--direct`。无硬件预览可使用 `--mock --mock-sensors 2 --inference`。详见 [Studio 指南](docs/guides/tactile_studio.md)。
 
-### 夹爪力位混合控制
+## 工程命令
+
+安装源码包后可直接使用：
 
 ```bash
-LD_LIBRARY_PATH=/home/ubuntu/miniforge3/lib python -u examples/gripper_demo.py
+dm-gripper-check-environment
+dm-gripper-identify-r0 --help
 ```
 
-交互菜单支持三种模式:
-- **纯位置**: 无视外力,直接移动到目标角度
-- **纯力矩**: 施加恒定力矩,不管位置
-- **力位混合**: 向目标运动,遇到设定力则停住/柔顺跟随
+仓库内的兼容启动脚本仍可运行：
 
-也可以在代码中直接调用:
-
-```python
-from dm_motor import DmDevice, GripperController
-
-dev = DmDevice()
-dev.open(nom_baud_hz=1_000_000, dat_baud_hz=5_000_000, canfd=True, brs=True)
-
-with GripperController(dev, can_id=0x01, mst_id=0x11) as gripper:
-    gripper.close_gripper(force_limit=3.0)   # 力位混合闭合
-    gripper.move_to(1.57)                    # 纯位置到 90°
-    gripper.set_torque(2.0)                  # 纯力矩 2 Nm
-
-dev.close()
+```bash
+python scripts/check_tactile_environment.py
+python scripts/identify_rack_pinion_r0.py --help
 ```
 
-详细设计见 [`docs/gripper_design.md`](docs/gripper_design.md)。
+R0 是可选的机构能力辨识，不是连续力控的运行门禁。操作流程见 [R0 辨识说明](docs/operations/r0_self_identification.md)。
 
----
+## API 查询
 
-## 关键设计取舍
+- [离线 API 查询网页](docs/api/index.html)
+- [基础夹爪 API](docs/api/api-gripper.html)
+- [视触觉恒力 API](docs/api/api-tactile.html)
+- [结果、状态与错误](docs/api/api-types.html)
+- [SDK 部署与交付](docs/operations/sdk_distribution.md)
+- [故障排查](docs/operations/troubleshooting.md)
 
-**为什么不用官方 Python 例程?**
-官方 [`5.控制例程/电机控制例程/Python例程/u2canfd/`](https://gitee.com/kit-miao/motor-control-routine) 用的是**老版 SDK**,与适配器固件 ≥1004 不兼容(详见 [`docs/troubleshooting.md` 第 2 条](docs/troubleshooting.md))。出厂适配器是 1006,跑官方例程会报 `CMD_SETUP_BUARD ACK FAIL`。要么把适配器降到 1003(失去 DMTool 支持),要么用本仓库的 ctypes 包装(保留 1006 + DMTool)。
+## 开发与验证
 
-**为什么用 ctypes 而不是写 cffi/Cython 绑定?**
-ctypes 是 Python 标准库,**零依赖**;DM_DeviceSDK 的导出符号简单(15 个 C 函数),手写包装 ~250 行就够。
+```bash
+python -m pip install -e '.[dev]'
+PYTHONPATH=src python -m pytest -q
+```
 
-**为什么挑 MIT 模式作主要例子?**
-MIT 模式是 4 种控制模式中最灵活的(力位混合的扩展),通过参数组合可退化成纯位置/纯速度/纯力矩,**一种命令格式覆盖大多数场景**。VEL 模式虽然简单(只发 4 字节速度)但只能控速度。
+架构契约测试会检查公共 facade、兼容命名空间、设备配置外置和核心层依赖方向。没有硬件的回归不得打开 USB/Xense；真实设备验证应在专用台架执行。
 
----
+构建与交付是两个独立步骤：
 
-## 相关链接
+```bash
+./scripts/build_sdk_wheel.sh
+python packaging/assemble_delivery.py --profile basic
+python packaging/assemble_delivery.py --profile tactile-gpu
+```
 
-- 达妙官方仓库(Gitee): https://gitee.com/dmBots/dmBot
-- DM-J4310 中文说明书: 在 dm-tools 仓库 `1.关节电机/DM-J4310-2EC/说明书/`
-- DM_DeviceSDK 头文件: `dm-tools/DM_DeviceSDK/C&C++/lib/pub_user.h`
-- 达妙论坛: https://bbs.dmbot.cn
+日常功能调试不需要也不应重新打包 SDK。
 
----
+## 许可证与第三方组件
 
-## License
-
-代码部分:MIT License。文档部分:CC BY 4.0。
-
-本仓库**不包含**达妙官方的二进制 SDK 文件(`libdm_device.so` 等),请从达妙官方 [dm-tools](https://gitee.com/kit-miao/dm-tools) 仓库自行获取。
+项目代码采用 [MIT License](LICENSE)。`third_party/dm_device_sdk` 中的供应商头文件和二进制不由本项目重新授权，其来源、校验和和许可边界见 [`third_party/dm_device_sdk/NOTICE`](third_party/dm_device_sdk/NOTICE)。
