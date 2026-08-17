@@ -1,13 +1,15 @@
 # DM Gripper SDK
 
-面向 DM-J4310 齿轮齿条平行夹爪的 Python SDK。项目统一提供位置/转矩控制、双千觉光子触觉采集、未知物体宽度下的连续恒力抓取，以及配套标定、辨识和可视化工具。
+面向齿轮齿条和丝杠两类平行夹爪的 Python SDK。项目统一提供位置/转矩控制、双视触觉采集、未知物体宽度下的连续恒力抓取，以及配套标定、诊断和可视化能力。当前内置驱动为达妙电机与千觉光子触觉；电机厂商、触觉厂商和机械传动分别配置，上层控制不依赖具体组合。
 
-当前 SDK 版本为 `0.2.1`。客户公共入口统一为 `dm_gripper`；`dm_motor` 和 `dm_tactile` 仅作为现有程序的兼容命名空间保留。
+当前 SDK 版本为 `0.2.1`，唯一 Python 命名空间为 `dm_gripper`。
 
 ## 主要能力
 
 - 位置、限力位置和恒转矩控制；
+- 齿轮齿条/丝杠机械构型切换，标定与摩擦参数按构型校验；
 - 外置、可按设备切换的夹爪标定，不再把某台电机的标定封入 wheel/`.so`；
+- 触觉序列号、零偏和力标定同样作为包外设备配置管理；
 - 双 Xense 触觉采集、同步、记录和回放；
 - 连续变阻尼导纳控制：自由空间快速闭合、接触后恒力、物体撤走后自动继续搜索；
 - 动态目标力、滑移抑制和可配置导纳参数；
@@ -33,19 +35,19 @@
 ```text
 ├── src/dm_gripper/            # 唯一 SDK 实现
 │   ├── api/                   # 稳定客户 API
-│   ├── domain/                # 控制律、模型和错误；不依赖硬件
 │   ├── application/           # 抓取、同步、记录等用例
-│   ├── ports/                 # 电机和触觉协议
-│   ├── adapters/              # 达妙、Xense 和 JSON 配置适配器
+│   ├── core/                  # 控制律、模型和错误；不依赖硬件
+│   ├── hal/                   # 硬件接口、驱动与注册表
+│   │   ├── interfaces/        # 厂商无关的执行器和触觉协议
+│   │   ├── motor/damiao/      # 达妙电机驱动
+│   │   └── tactile/xense/     # 千觉触觉驱动
+│   ├── infrastructure/config/ # JSON、标定和摩擦模型持久化
 │   └── runtime/               # 硬件装配和工程运行时
-├── src/dm_motor/              # 旧电机命名空间兼容层
-├── src/dm_tactile/            # 旧触觉命名空间兼容层
 ├── apps/tactile_studio/       # React/Tauri 桌面应用及专属后端
 ├── configs/                   # 配置模板和 JSON Schema
 ├── examples/                  # 可运行示例
-├── packaging/profiles/        # basic / tactile-gpu / studio 交付配置
+├── packaging/profiles/        # basic / tactile-gpu 交付配置
 ├── third_party/               # 经登记的供应商依赖
-├── tools/dev/                 # 不进入客户交付的开发工具
 ├── tests/                     # 单元、契约和集成回归
 └── docs/                      # API、指南、运维、架构和研究文档
 ```
@@ -68,7 +70,7 @@ python -m pip install -e .
 ```bash
 conda activate dm_xense
 python -m pip install -e '.[tactile]'
-python scripts/check_tactile_environment.py
+dm-gripper-check-environment
 ```
 
 正式客户交付使用 `packaging/profiles/tactile-gpu.toml` 生成的一键安装包；不要求客户从源码安装。环境锁定值和 GPU 检查见[运行环境说明](docs/operations/tactile_runtime_environment.md)。
@@ -94,9 +96,46 @@ with Gripper(calib_path="/opt/my-robot/gripper_calibration.json") as gripper:
         └── gripper_calibration.json
 ```
 
-设置 `DM_GRIPPER_CONFIG_DIR` 可替换默认根目录；`Gripper(device_id="gripper-001")` 可显式选择设备。带 `device_id` 元数据的标定如果与请求设备不一致会被拒绝。旧版无身份字段的标定仍保持兼容。
+设置 `DM_GRIPPER_CONFIG_DIR` 可替换默认根目录；`Gripper(device_id="gripper-001")` 可显式选择设备。带 `device_id` 元数据的标定如果与请求设备不一致会被拒绝。标定必须声明 `mechanism` 为 `rack_and_pinion` 或 `lead_screw`，SDK 默认直接据此选择机构策略。
 
-模板和格式定义位于 [`configs/examples`](configs/examples) 与 [`configs/schemas`](configs/schemas)。更换电机后只需替换或新增设备标定，无需重新构建 SDK。
+模板和格式定义位于 [`configs/examples`](configs/examples) 与 [`configs/schemas`](configs/schemas)。更换电机、机械构型或触觉传感器后只需替换对应设备配置，无需重新构建 SDK。
+
+## 选择 HAL 驱动
+
+默认配置使用已经验证的达妙与 Xense 驱动，现有调用无需增加参数。需要指定驱动选项时，通过公共的 `HardwareConfig` 注入，不让业务代码导入厂商实现：
+
+```python
+from dm_gripper import Gripper, HardwareConfig
+
+hardware = HardwareConfig(
+    motor_driver="damiao",
+    tactile_driver="xense",
+    motor_options={
+        "nom_baud_hz": 1_000_000,
+        "dat_baud_hz": 5_000_000,
+    },
+)
+
+with Gripper(
+    calib_path="gripper_calibration.json",
+    hardware=hardware,
+) as gripper:
+    gripper.set_position(50)
+```
+
+新增电机时实现 `hal/interfaces/GripperActuatorPort`，新增触觉硬件时实现 `hal/interfaces/TactileSensorPort`，并在 `hal/registry.py` 注册对应驱动工厂即可；抓取、导纳控制和公共 `Gripper` API 不需要修改。完整边界见[源码边界与交付归属](docs/architecture/source-code-boundaries.md)。
+
+丝杠夹爪使用同一 API。机构由标定自动选择；需要摩擦补偿时显式传入该机构辨识得到的 LuGre 模型：
+
+```python
+with Gripper(
+    calib_path="lead-screw-calibration.json",
+    friction_path="lead-screw-friction.json",
+) as gripper:
+    gripper.set_position(50)
+```
+
+摩擦模型不会自动加载；模型文件的 `mechanism` 与设备标定不一致时会直接拒绝启动。需要额外防止调用方选错构型时，可用 `HardwareConfig(mechanism=...)` 做显式一致性校验。
 
 ## 快速开始
 
@@ -112,11 +151,10 @@ with Gripper(calib_path="gripper_calibration.json") as gripper:
     print(gripper.get_state())
 ```
 
-键盘位置控制示例：
+交付中的位置控制示例：
 
 ```bash
-python examples/05_keyboard_position_control.py \
-  --calibration gripper_calibration.json
+python packaging/examples/01_position_control.py
 ```
 
 ### 连续触觉恒力抓取
@@ -158,10 +196,10 @@ python examples/10_direct_tactile_force_grasp.py \
 cd apps/tactile_studio
 npm install
 cd ../..
-PYTHONPATH=src python examples/07_tactile_viewer.py
+PYTHONPATH=src python apps/tactile_studio/launch.py
 ```
 
-默认桌面模式订阅当前控制程序发布的只读触觉流，不重复占用 Xense 设备；独立采集时显式使用 `--direct`。无硬件预览可使用 `--mock --mock-sensors 2 --inference`。详见 [Studio 指南](docs/guides/tactile_studio.md)。
+Studio 是 `apps/tactile_studio` 下的独立应用，不属于 SDK examples。默认桌面模式订阅当前控制程序发布的只读触觉流，不重复占用 Xense 设备；独立采集时显式使用 `--direct`。首次机械标定在标定页面下拉选择齿轮齿条或丝杠构型，不通过启动参数指定。无硬件预览可使用 `--mock --mock-sensors 2 --inference`。详见 [Studio 指南](docs/guides/tactile_studio.md)。
 
 ## 工程命令
 
@@ -169,17 +207,9 @@ PYTHONPATH=src python examples/07_tactile_viewer.py
 
 ```bash
 dm-gripper-check-environment
-dm-gripper-identify-r0 --help
 ```
 
-仓库内的兼容启动脚本仍可运行：
-
-```bash
-python scripts/check_tactile_environment.py
-python scripts/identify_rack_pinion_r0.py --help
-```
-
-R0 是可选的机构能力辨识，不是连续力控的运行门禁。操作流程见 [R0 辨识说明](docs/operations/r0_self_identification.md)。
+新硬件的能力确认和小型 commissioning 流程由 Tactile Studio 承担，不进入 SDK 核心或命令行工具。
 
 ## API 查询
 
@@ -197,7 +227,7 @@ python -m pip install -e '.[dev]'
 PYTHONPATH=src python -m pytest -q
 ```
 
-架构契约测试会检查公共 facade、兼容命名空间、设备配置外置和核心层依赖方向。没有硬件的回归不得打开 USB/Xense；真实设备验证应在专用台架执行。
+架构契约测试会检查唯一 SDK 命名空间、设备配置外置和核心层依赖方向。没有硬件的回归不得打开 USB/Xense；真实设备验证应在专用台架执行。
 
 构建与交付是两个独立步骤：
 
@@ -211,4 +241,4 @@ python packaging/assemble_delivery.py --profile tactile-gpu
 
 ## 许可证与第三方组件
 
-项目代码采用 [MIT License](LICENSE)。`third_party/dm_device_sdk` 中的供应商头文件和二进制不由本项目重新授权，其来源、校验和和许可边界见 [`third_party/dm_device_sdk/NOTICE`](third_party/dm_device_sdk/NOTICE)。
+项目代码采用 [MIT License](LICENSE)。`third_party/dm_device_sdk` 中的供应商 `usb_class` 二进制扩展不由本项目重新授权，其来源、校验和和许可边界见 [`third_party/dm_device_sdk/NOTICE`](third_party/dm_device_sdk/NOTICE)。

@@ -251,17 +251,14 @@ slip_warn = hysteresis(
 | 触觉恒力控制 | 光子测得的 `Fn` | 电机力矩或微小位置增量 | 真正保持物理夹持力 |
 | 阻抗/导纳控制 | 触觉力、位姿及速度 | 期望运动或力矩 | 接触丰富任务、顺应和表面跟踪 |
 
-当前 SDK 的 `set_position(percent, force_limit=...)` 是“目标位置 + 电机力矩上限”，不是基于光子传感器的外部恒力控制；`set_torque()` 才能作为触觉力外环的执行入口。[当前高层 API](../../src/dm_gripper/api/client.py) [当前 200 Hz 控制循环](../../src/dm_gripper/adapters/dm_motor/controller.py)
+当前 SDK 的 `set_position(percent, force_limit=...)` 是“目标位置 + 电机力矩上限”，不是基于光子传感器的外部恒力控制；`set_torque()` 才能作为触觉力外环的执行入口。[当前高层 API](../../src/dm_gripper/api/client.py) [当前 200 Hz 控制循环](../../src/dm_gripper/hal/motor/damiao/controller.py)
 
-建议新增真正的触觉力模式，而不是改变现有 API 语义：
+正式实现保留现有位置/力矩 API 语义，并提供独立的触觉恒力入口：
 
 ```python
-controller.grasp_tactile(
-    target_opening_pct=20.0,
+gripper.grasp_force(
     target_force_n=2.0,
-    max_force_n=4.0,
-    max_close_speed_pct_s=20.0,
-    adaptive_slip=True,
+    slip_control=True,
     timeout_s=5.0,
 )
 ```
@@ -353,7 +350,7 @@ v_limit   = v_contact + (v_fast - v_contact) * (1 - w)^p
 保持较高闭合速度。
 
 详细控制律、约束和验收指标见
-[连续触觉力位融合控制方案](../architecture/continuous_tactile_force_position_control.md)。光子
+[未知宽度连续触觉恒力控制方案](../guides/direct_tactile_force_api.md)。光子
 30–150 Hz 对应单帧约 6.7–33.3 ms，应使用能稳定运行且满足 USB/GPU 预算的最高模式，
 并测量从真实接触到 DM 命令生效的端到端延迟。
 
@@ -448,7 +445,7 @@ class GraspTactileState:
 
 坐标系、力单位、力矩单位、时间基准和有效位掩码必须写入接口定义，不能只传一个没有语义的六元素数组。
 
-### 6.3 建议新增的 SDK API
+### 6.3 已落地的 SDK API
 
 ```python
 gripper.connect_tactile(
@@ -457,18 +454,15 @@ gripper.connect_tactile(
     config_path="tactile_control.json",
 )
 
-result = gripper.grasp_tactile(
-    target_opening_pct=20.0,
+result = gripper.grasp_force(
     target_force_n=2.0,
-    max_force_n=4.0,
-    max_close_speed_pct_s=20.0,
-    adaptive_slip=True,
+    slip_control=True,
     timeout_s=5.0,
 )
 
 gripper.set_grasp_force(2.5)
-state = gripper.get_tactile_state()
-gripper.release_tactile(open_to_pct=100.0)
+state = gripper.get_force_state()
+gripper.release_force(open_to_pct=100.0)
 ```
 
 现有 `set_position()`、`set_torque()` 和不带传感器的力矩限幅模式应保持兼容。新 API 应在没有触觉服务或触觉数据失效时明确报错，不应静默退化成大力矩闭合。

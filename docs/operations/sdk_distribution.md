@@ -14,6 +14,8 @@ wheel 不再内置任何夹爪标定。每套电机/夹爪使用独立的外部�
 
 ```json
 {
+  "schema_version": 1,
+  "mechanism": "rack_and_pinion",
   "angle_close": 0.0,
   "angle_open": 7.780956740672924,
   "stroke_mm": null
@@ -109,28 +111,19 @@ with Gripper(adapter_sn=None) as gripper:
 - `release_force(open_to_pct=100, max_open_speed_pct_s=60)`
 - `stop_tactile()` / `disconnect_tactile()`
 
-旧的实验性触觉力位融合 API：
-
-- `connect_tactile(left_serial, right_serial, config_path=...)`
-- `grasp_tactile(target_opening_pct, target_force_n, max_force_n, ...)`
-- `set_grasp_force(target_force_n)`
-- `get_tactile_state()`
-- `release_tactile(open_to_pct=100, max_open_speed_pct_s=60)`
-- `stop_tactile()` / `disconnect_tactile()`
-
 千觉推理依赖和 CUDA/cuDNN 基线见
 [`tactile_runtime_environment.md`](tactile_runtime_environment.md)，参数与安全语义见
-[`tactile_force_position_api.md`](../guides/tactile_force_position_api.md)。Debian 包只负责基础 DM
+[`direct_tactile_force_api.md`](../guides/direct_tactile_force_api.md)。Debian 包只负责基础 DM
 运行时；视触觉部署应使用项目提供的统一锁文件安装 Xense 依赖。
 
-首次使用触觉闭环前，通过 `examples/tactile_force_calibration.py` 完成千觉无接触校准和
+首次使用触觉闭环前，通过 `examples/09_tactile_force_calibration.py` 完成千觉无接触校准和
 零偏采集，生成序列号绑定的配置。普通初始化无需外部已知载荷；法向响应自检通过可选的
 `--response-test` 开启，只有需要可溯源绝对力精度时才传入 `--known-force`。工具只打开
 Xense 设备，不连接或驱动 DM 电机。
 
-R0 齿轮齿条辨识现在只用于机构能力审计和选择固定电机力矩限幅，不再控制连续导纳接口
-能否运行。Xense 自标定完成且序列号匹配后即可使用
-`examples/10_direct_tactile_force_grasp.py`。
+Xense 自标定完成且序列号匹配后即可使用
+`examples/10_direct_tactile_force_grasp.py`。新硬件的能力确认与小型 commissioning 流程
+后续统一集成到 Studio，不作为 SDK 安装或连续力控的运行门禁。
 
 直接力控 API 参数、结果、状态和配置字段见
 [`direct_tactile_force_api.md`](../guides/direct_tactile_force_api.md)。

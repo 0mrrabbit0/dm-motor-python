@@ -29,7 +29,7 @@
       <article class="article">
         <p class="eyebrow">DM-J4310 · Rack-and-pinion gripper</p>
         <h1>DM Gripper SDK</h1>
-        <p class="lead">面向机器人集成的二进制 Python SDK。统一提供齿轮齿条平行夹爪的位置、转矩控制，以及双千觉光子触觉传感器驱动的未知宽度连续恒力抓取。</p>
+        <p class="lead">面向机器人集成的二进制 Python SDK。统一提供齿轮齿条和丝杠平行夹爪的位置、转矩控制，以及双千觉光子触觉传感器驱动的未知宽度连续恒力抓取。</p>
 
         <div class="version-strip">
           <div><span>版本</span><strong>0.2.1</strong></div>
@@ -65,7 +65,7 @@ sha256sum -c SHA256SUMS
           <h3>3. 第一次位置控制</h3>
           <div class="code-block"><div class="code-label">Python</div><button class="copy-code" type="button">复制</button><pre><code>from dm_gripper import Gripper
 
-with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
+with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
     gripper.set_position(100, speed=1.0)
     if not gripper.wait_until_reached(timeout=5.0):
         raise TimeoutError("gripper did not reach target")
@@ -84,7 +84,7 @@ with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
           </div>
           <div class="code-block"><div class="code-label">Python · unknown-width grasp</div><button class="copy-code" type="button">复制</button><pre><code>from dm_gripper import Gripper
 
-with Gripper(calib_path="configs/gripper_calibration.json") as gripper:
+with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
     gripper.connect_tactile(
         "OG001765",
         "OG001764",

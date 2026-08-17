@@ -13,14 +13,14 @@
     </nav>
     <main class="doc-main" id="content"><article class="article">
       <p class="eyebrow">Python API · Continuous tactile force</p><h1>视触觉恒力控制</h1>
-      <p class="lead">通过双千觉光子触觉传感器控制每指平均法向力。接口不要求物体宽度或目标开口，适用于脆性物体、持续形变物体以及带滑移补偿的抓取。</p>
+      <p class="lead">通过所选 HAL 触觉驱动控制每指平均法向力。接口不要求物体宽度或目标开口，适用于脆性物体、持续形变物体以及带滑移补偿的抓取；当前已验证实现为千觉光子触觉与 XenseSDK。</p>
       <div class="callout"><span class="callout-title">参数单位</span><code>target_force_n</code> 表示“每根手指的平均法向力”，单位 N，不是双指合力，也不是电机转矩。</div>
 
-      <section class="api-member" id="connect-tactile"><div class="member-head"><div class="member-kind">Method</div><div class="signature">connect_tactile(left_serial: str, right_serial: str, *, config_path: str,
+      <section class="api-member" id="connect-tactile"><div class="member-head"><div class="member-kind">Method</div><div class="signature">connect_tactile(left_sensor_id: str, right_sensor_id: str, *, config_path: str,
                 publish_stream: bool = True, stream_path: str | None = None) -&gt; None</div></div>
-        <p>连接两只 Xense 传感器，加载并验证序列号绑定的力标定与控制配置。默认发布本机只读实时流，允许 DM Tactile Studio 观察同一组数据而不重复占用相机。</p>
-        <table class="param-table"><thead><tr><th>参数</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody><tr><td>left_serial</td><td>str</td><td>安装在左指的 Xense 序列号，必须与配置一致。</td></tr><tr><td>right_serial</td><td>str</td><td>安装在右指的 Xense 序列号，必须与配置一致。</td></tr><tr><td>config_path</td><td>str · keyword-only</td><td>已验证的 <code>tactile_control.json</code> 路径。</td></tr><tr><td>publish_stream</td><td>bool = True</td><td>是否发布本机观察流。</td></tr><tr><td>stream_path</td><td>str | None</td><td>可选 Unix socket 路径；<code>None</code> 使用默认路径。</td></tr></tbody></table>
-        <div class="callout warning"><span class="callout-title">独占访问</span>每只 Xense 设备只能由一个采集进程打开。使用共享观察流时，Studio 不能再以 <code>--direct</code> 模式打开同一相机。</div>
+        <p>通过 <code>HardwareConfig.tactile_driver</code> 选择的 HAL 驱动连接两只传感器，加载并验证设备标识绑定的力标定与控制配置。默认发布本机只读实时流，允许 DM Tactile Studio 观察同一组数据而不重复占用设备。</p>
+        <table class="param-table"><thead><tr><th>参数</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody><tr><td>left_sensor_id</td><td>str</td><td>安装在左指的设备标识，必须与配置一致。</td></tr><tr><td>right_sensor_id</td><td>str</td><td>安装在右指的设备标识，必须与配置一致。</td></tr><tr><td>config_path</td><td>str · keyword-only</td><td>已验证的 <code>tactile_control.json</code> 路径。</td></tr><tr><td>publish_stream</td><td>bool = True</td><td>是否发布本机观察流。</td></tr><tr><td>stream_path</td><td>str | None</td><td>可选 Unix socket 路径；<code>None</code> 使用默认路径。</td></tr></tbody></table>
+        <div class="callout warning"><span class="callout-title">独占访问</span>当前 Xense 实现要求每只设备只能由一个采集进程打开。使用共享观察流时，Studio 不能再以 <code>--direct</code> 模式打开同一相机。</div>
       </section>
 
       <section class="api-member" id="grasp-force"><div class="member-head"><div class="member-kind">Method · recommended</div><div class="signature">grasp_force(target_force_n: float, *, slip_control: bool = False,
@@ -83,8 +83,8 @@ print(gripper.get_admittance_config())</code></pre></div>
               max_open_speed_pct_s: float = 60.0) -&gt; None</div></div>
         <p>先按配置斜率卸载目标力，再退出恒力控制并执行有界张开。该方法用于正常释放工件。</p><table class="param-table"><thead><tr><th>参数</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody><tr><td>open_to_pct</td><td>float = 100.0</td><td>释放后的目标开口百分比。</td></tr><tr><td>max_open_speed_pct_s</td><td>float = 60.0</td><td>最大张开速度，%/s。</td></tr></tbody></table>
       </section>
-      <section class="api-member" id="stop-tactile"><div class="member-head"><div class="member-kind">Method</div><div class="signature">stop_tactile() -&gt; None</div></div><p>立即取消活动的触觉闭合，并在当前测得位置保持。它不会释放 Xense 设备；需要继续读取状态或重新开始抓取时使用。</p></section>
-      <section class="api-member" id="disconnect-tactile"><div class="member-head"><div class="member-kind">Method</div><div class="signature">disconnect_tactile() -&gt; None</div></div><p>停止触觉服务并释放两只 Xense 设备及本机观察流。<code>Gripper.close()</code> 会自动调用本方法。</p></section>
+      <section class="api-member" id="stop-tactile"><div class="member-head"><div class="member-kind">Method</div><div class="signature">stop_tactile() -&gt; None</div></div><p>立即取消活动的触觉闭合，并在当前测得位置保持。它不会释放触觉设备；需要继续读取状态或重新开始抓取时使用。</p></section>
+      <section class="api-member" id="disconnect-tactile"><div class="member-head"><div class="member-kind">Method</div><div class="signature">disconnect_tactile() -&gt; None</div></div><p>停止触觉服务并释放两只触觉设备及本机观察流。<code>Gripper.close()</code> 会自动调用本方法。</p></section>
 
       <h2 id="error-handling">错误处理</h2>
       <p>可恢复的配置、传感器、同步与控制错误会抛出 <code>TactileControlError</code>。使用稳定的 <code>exc.code</code> 分支，不要匹配错误消息文本。</p>
@@ -96,10 +96,8 @@ except TactileControlError as exc:
     logger.error("tactile control failed: %s", exc.code.value)
     gripper.stop_tactile()</code></pre></div>
 
-      <h2 id="legacy">兼容接口</h2>
-      <p><code>grasp_tactile(target_opening_pct, target_force_n, max_force_n, ...)</code>、<code>get_tactile_state()</code> 和 <code>release_tactile()</code> 为旧版力位融合调用保留二进制兼容。新应用应使用本页的未知宽度恒力接口；兼容接口不作为 0.2.1 的推荐集成路径。</p>
       <footer class="doc-footer">DM Gripper SDK 0.2.1 · Continuous tactile force API</footer>
     </article></main>
-    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">恒力控制</h2><a href="#connect-tactile">connect_tactile</a><a href="#grasp-force">grasp_force</a><a href="#set-grasp-force">set_grasp_force</a><a href="#admittance-configuration">导纳与滑移参数</a><a href="#configure-admittance">configure_admittance</a><a href="#configure-slip">configure_slip_control</a><a href="#get-force-state">get_force_state</a><a href="#termination">停止与释放</a><a href="#release-force">release_force</a><a href="#stop-tactile">stop_tactile</a><a href="#disconnect-tactile">disconnect_tactile</a><a href="#error-handling">错误处理</a><a href="#legacy">兼容接口</a></aside>
+    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">恒力控制</h2><a href="#connect-tactile">connect_tactile</a><a href="#grasp-force">grasp_force</a><a href="#set-grasp-force">set_grasp_force</a><a href="#admittance-configuration">导纳与滑移参数</a><a href="#configure-admittance">configure_admittance</a><a href="#configure-slip">configure_slip_control</a><a href="#get-force-state">get_force_state</a><a href="#termination">停止与释放</a><a href="#release-force">release_force</a><a href="#stop-tactile">stop_tactile</a><a href="#disconnect-tactile">disconnect_tactile</a><a href="#error-handling">错误处理</a></aside>
   </div>
 </body></html>

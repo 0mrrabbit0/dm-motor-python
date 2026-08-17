@@ -1,7 +1,7 @@
 # DM 夹爪视触觉软件开发 TODO List
 
 > **路线变更（2026-08-13）：** S0/S1 进度继续有效；原 S2“连续导纳力位融合”作为实验
-> 基线保留，不再代表正式验收路线。新的 R0–R6 实施清单见
+> 基线保留，不再代表正式验收路线。新的阶段 0–6 实施清单见
 > [视触觉力控夹爪路线重规划](./tactile_force_gripper_roadmap.md)。
 
 > 依据：[视触觉抓取与力控调研](./visuotactile_grasping_force_control_research.md)
@@ -33,7 +33,7 @@
 ### TODO
 
 - [x] 固定 XenseSDK、Python 和系统依赖版本。
-- [x] 新建独立的 `dm_tactile` 模块，避免将 Xense 代码写入电机驱动层。
+- [x] 在 `dm_gripper` 内建立独立触觉分层，避免将 Xense 代码写入电机驱动层。
 - [x] 实现按序列号枚举、打开和区分左右传感器。
 - [x] 支持按需同帧读取 `Rectify`、`Depth`、`Marker2D`、`Force`、`ForceResultant` 和 `TimeStamp`；S0 默认只读取 `Rectify + TimeStamp`。
 - [x] 定义统一 `TactileSample`，包含传感器 ID、帧号、时间戳、输出有效位和推理状态。
@@ -80,7 +80,7 @@
 
 ## 5. S2：触觉闭环控制
 
-> 控制方案：[连续触觉力位融合控制](../architecture/continuous_tactile_force_position_control.md)。
+> 当前控制方案：[未知宽度连续触觉恒力控制](../guides/direct_tactile_force_api.md)。
 > 正常闭合全过程使用同一条连续控制律；离散状态只承担生命周期和故障安全监督，
 > 不切换快速接近、低速接触或恒力保持控制器。
 
@@ -127,10 +127,10 @@
 
 - [x] 提供 `connect_tactile(left_serial, right_serial, config_path=...)`。
 - [ ] 提供 `tactile.zero()`，并检查当前数据是否满足校零条件。
-- [x] 提供带 `target_opening_pct` 的 `grasp_tactile(...)` 力位融合接口。
+- [x] 提供不依赖物体宽度先验的 `grasp_force(target_force_n, ...)` 连续恒力接口。
 - [x] 提供 `set_grasp_force(force_n)`。
-- [x] 提供 `get_tactile_state()`。
-- [x] 提供 `release_tactile()` 和 `stop_tactile()`。
+- [x] 提供 `get_force_state()`。
+- [x] 提供 `release_force()` 和 `stop_tactile()`。
 - [x] 为所有 API 定义参数范围、超时、取消、返回值和异常。
 - [x] 触觉服务不可用时明确报错，不静默退化为普通大力闭合。
 
@@ -170,11 +170,11 @@
 
 第一轮只完成 Xense 数据接入，不接入电机闭环：
 
-- [x] 创建 `dm_tactile` 模块骨架。
+- [x] 在 `dm_gripper` 中建立独立的 core、application 与 HAL 触觉边界。
 - [x] 实现单传感器枚举、打开、读取和关闭。
 - [x] 定义 `TactileSample` 和统一异常类型。
 - [x] 实现返回数据校验和状态查询。
 - [x] 实现按序列号绑定左右传感器。
 - [ ] 实现双路时间戳最近邻配对（S1）。
 - [x] 实现最小录制与回放功能。
-- [x] 提供 `06_tactile_monitor.py` 监控示例及单元测试。
+- [x] 由 Tactile Studio 提供双路触觉监控、录制与诊断能力，并配套单元测试。

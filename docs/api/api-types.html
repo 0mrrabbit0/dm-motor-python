@@ -12,7 +12,23 @@
       <p class="nav-note">结果和状态对象均为不可变 dataclass，可安全地跨线程读取。</p>
     </nav>
     <main class="doc-main" id="content"><article class="article">
-      <p class="eyebrow">Python API · Data model</p><h1>结果、状态与错误</h1><p class="lead">恒力控制的首次获取结果、连续运行快照、阶段枚举和稳定错误码。公开类型可直接从 <code>dm_gripper</code> 导入。</p>
+      <p class="eyebrow">Python API · Data model</p><h1>配置、结果、状态与错误</h1><p class="lead">硬件选择、恒力控制参数、运行快照、阶段枚举和稳定错误码。公开类型可直接从 <code>dm_gripper</code> 导入。</p>
+
+      <section id="hardware-config"><h2>HardwareConfig</h2><div class="member-head"><div class="member-kind">Frozen dataclass</div><div class="signature">HardwareConfig(motor_driver="damiao", tactile_driver="xense",
+                 mechanism=None, motor_options={}, tactile_options={})</div></div>
+        <p>为 <code>Gripper</code> 选择机构类型及已注册的电机与触觉驱动。驱动名称会去除首尾空白并转为小写；两个选项映射会被复制，构造后修改原字典不会改变配置。</p>
+        <table class="field-table"><thead><tr><th>字段</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody><tr><td>motor_driver</td><td class="type">str = "damiao"</td><td>HAL 电机驱动注册名称。</td></tr><tr><td>tactile_driver</td><td class="type">str = "xense"</td><td>HAL 触觉驱动注册名称。</td></tr><tr><td>mechanism</td><td class="type">MechanismType | None = None</td><td><code>None</code> 从设备标定读取；也可显式传入 <code>rack_and_pinion</code> 或 <code>lead_screw</code> 作为一致性校验。</td></tr><tr><td>motor_options</td><td class="type">Mapping[str, object]</td><td>只交给所选电机驱动工厂的厂商专属选项。</td></tr><tr><td>tactile_options</td><td class="type">Mapping[str, object]</td><td>只交给所选触觉驱动工厂的厂商专属选项。</td></tr></tbody></table>
+        <div class="code-block"><div class="code-label">Python</div><button class="copy-code" type="button">复制</button><pre><code>from dm_gripper import Gripper, HardwareConfig, MechanismType
+
+hardware = HardwareConfig(
+    motor_driver="damiao",
+    tactile_driver="xense",
+    mechanism=MechanismType.LEAD_SCREW,
+    motor_options={"nom_baud_hz": 1_000_000, "dat_baud_hz": 5_000_000},
+)
+with Gripper(hardware=hardware) as gripper:
+    gripper.set_position(50)</code></pre></div>
+      </section>
 
       <section id="admittance-config"><h2>AdmittanceConfig</h2><div class="member-head"><div class="member-kind">Frozen dataclass</div><div class="signature">AdmittanceConfig(mass=0.05, force_gain=400.0, free_damping=1.0,
                  contact_damping=10.0, force_rate_damping=0.25,
@@ -43,10 +59,10 @@
       <section id="direct-force-phase"><h2>DirectForcePhase</h2><table class="field-table"><thead><tr><th>值</th><th>说明</th><th>备注</th></tr></thead><tbody><tr><td>IDLE</td><td><code>idle</code></td><td>尚未启动直接力控。</td></tr><tr><td>CONTINUOUS</td><td><code>continuous_admittance</code></td><td>同一连续导纳律处理自由运动、接触、保持和重新接触；它不是接触状态机。</td></tr><tr><td>STOPPED</td><td><code>stopped</code></td><td>命令已终止或被调用方停止。</td></tr></tbody></table></section>
 
       <section id="error-codes"><h2>TactileControlError</h2><div class="member-head"><div class="member-kind">Exception</div><div class="signature">TactileControlError(code: TactileControlErrorCode, message: str)</div></div><p><code>code</code> 是稳定的枚举值；<code>str(exc)</code> 是供操作员诊断的详细消息。</p>
-        <table class="field-table"><thead><tr><th>错误码</th><th>含义</th><th>建议动作</th></tr></thead><tbody><tr><td>not_connected</td><td>尚未连接触觉服务。</td><td>先调用 <code>connect_tactile()</code>。</td></tr><tr><td>already_active</td><td>已有控制命令活动。</td><td>更新目标力或先停止当前命令。</td></tr><tr><td>invalid_config</td><td>JSON 缺失、格式或字段非法。</td><td>使用交付模板并检查路径。</td></tr><tr><td>uncalibrated</td><td>一个或两个传感器未验证。</td><td>运行触觉力标定示例。</td></tr><tr><td>invalid_argument</td><td>调用参数非法。</td><td>检查力、超时与策略值。</td></tr><tr><td>sensor_mismatch</td><td>设备序列号与配置不符。</td><td>修正左右序列号或重新标定。</td></tr><tr><td>sensor_timeout</td><td>等待触觉帧超时。</td><td>检查 USB、Xense 进程占用与推理状态。</td></tr><tr><td>sensor_desync</td><td>左右帧时间差超限。</td><td>检查系统负载和相机链路。</td></tr><tr><td>motor_fault</td><td>电机报告故障。</td><td>停止控制并读取电机错误码。</td></tr><tr><td>control_fault</td><td>控制线程异常。</td><td>停止并保存日志。</td></tr><tr><td>timeout</td><td>首次目标力获取超时。</td><td>检查物体是否在行程内及目标力是否可达。</td></tr><tr><td>no_contact</td><td>未建立有效接触。</td><td>检查触觉朝向和机械行程。</td></tr><tr><td>force_unreachable</td><td>在当前能力范围内无法达到目标。</td><td>降低目标或复核控制配置。</td></tr><tr><td>regrasp_required</td><td>需要上层重新规划抓取。</td><td>释放、调整物体或姿态后重试。</td></tr><tr><td>grasp_infeasible</td><td>当前几何或约束下抓取不可行。</td><td>调整接触布局。</td></tr><tr><td>cancelled</td><td>命令被主动取消。</td><td>通常无需恢复。</td></tr></tbody></table>
+        <table class="field-table"><thead><tr><th>错误码</th><th>含义</th><th>建议动作</th></tr></thead><tbody><tr><td>not_connected</td><td>尚未连接触觉服务。</td><td>先调用 <code>connect_tactile()</code>。</td></tr><tr><td>already_active</td><td>已有控制命令活动。</td><td>更新目标力或先停止当前命令。</td></tr><tr><td>invalid_config</td><td>JSON 缺失、格式或字段非法。</td><td>使用交付模板并检查路径。</td></tr><tr><td>uncalibrated</td><td>一个或两个传感器未验证。</td><td>运行触觉力标定示例。</td></tr><tr><td>invalid_argument</td><td>调用参数非法。</td><td>检查力、超时与策略值。</td></tr><tr><td>sensor_mismatch</td><td>设备序列号与配置不符。</td><td>修正左右序列号或重新标定。</td></tr><tr><td>sensor_timeout</td><td>等待触觉帧超时。</td><td>检查 USB、Xense 进程占用与推理状态。</td></tr><tr><td>sensor_desync</td><td>左右帧时间差超限。</td><td>检查系统负载和相机链路。</td></tr><tr><td>motor_fault</td><td>电机报告故障。</td><td>停止控制并读取电机错误码。</td></tr><tr><td>control_fault</td><td>控制线程异常。</td><td>停止并保存日志。</td></tr><tr><td>timeout</td><td>首次目标力获取超时。</td><td>检查物体是否在行程内及目标力是否可达。</td></tr></tbody></table>
       </section>
       <footer class="doc-footer">DM Gripper SDK 0.2.1 · Results, states and errors</footer>
     </article></main>
-    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">数据类型</h2><a href="#admittance-config">AdmittanceConfig</a><a href="#admittance-profile">AdmittanceProfile</a><a href="#slip-control-config">SlipControlConfig</a><a href="#force-grasp-result">ForceGraspResult</a><a href="#tactile-control-state">TactileControlState</a><a href="#direct-force-phase">DirectForcePhase</a><a href="#error-codes">错误码</a></aside>
+    <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">数据类型</h2><a href="#hardware-config">HardwareConfig</a><a href="#admittance-config">AdmittanceConfig</a><a href="#admittance-profile">AdmittanceProfile</a><a href="#slip-control-config">SlipControlConfig</a><a href="#force-grasp-result">ForceGraspResult</a><a href="#tactile-control-state">TactileControlState</a><a href="#direct-force-phase">DirectForcePhase</a><a href="#error-codes">错误码</a></aside>
   </div>
 </body></html>

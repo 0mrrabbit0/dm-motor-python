@@ -3,7 +3,7 @@
 ## 变更原则
 
 - 一个变更只完成一个可独立审核和回退的目标；行为重构与控制参数调整分开提交。
-- 客户代码只新增到 `dm_gripper` 公共 API；`dm_motor`、`dm_tactile` 只维护兼容性。
+- 客户代码只通过 `dm_gripper` 公共 API 暴露，不新增第二个 SDK 命名空间。
 - 不把真实设备标定、触觉序列号、运行日志、相机数据或构建产物提交到仓库。
 - 修改控制律、安全边界、硬件生命周期或公共 API 时，必须同步增加对应回归测试和文档。
 - 无硬件测试不得访问 USB、Xense 或依赖开发机上的真实标定。
@@ -29,7 +29,7 @@ Separate device calibration from SDK artifacts.
 
 ## 评审重点
 
-- `domain`、`ports`、`application`、`runtime`、`adapters` 的依赖方向是否仍成立；
+- `core`、`hal/interfaces`、`application`、`runtime`、`api` 和具体 HAL 驱动的依赖方向是否仍成立；
 - 物理量是否在名称中带单位，默认值和安全范围是否明确；
 - `close()`、异常退出和 `Ctrl+C` 是否可靠释放电机与相机；
 - 基础安装是否仍可在没有 Xense/CUDA 的环境导入；

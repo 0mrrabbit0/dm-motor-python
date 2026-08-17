@@ -10,7 +10,7 @@ S0 只负责千觉光子传感器的原始数据链路，不连接、不初始�
 - 统一帧号、传感器时间戳、主机单调时间、输出有效位和推理状态；
 - 校验空帧、数组形状、NaN、Inf 和时间戳；
 - 统一异常与稳定错误码；
-- 支持无硬件 mock、逐帧录制和离线回放。
+- 支持逐帧录制和离线回放；Studio 另提供不进入 SDK 的无硬件模拟预览。
 
 深度、力和标记等输出已经预留在 `TactileSample` 中，但 S0 默认不请求。未请求的数据返回 `None`，不会伪装为零值。
 
@@ -34,12 +34,6 @@ from dm_gripper import XenseSensor
 
 for device in XenseSensor.enumerate():
     print(device.serial_number, device.camera_id)
-```
-
-命令行方式：
-
-```bash
-PYTHONPATH=src python examples/06_tactile_monitor.py --list
 ```
 
 ## 读取原始数据
@@ -66,11 +60,12 @@ sensor.reconnect(attempts=3, delay_s=0.5)
 运行只读监控：
 
 ```bash
-PYTHONPATH=src python examples/06_tactile_monitor.py --serial OG000265 --frames 300
+PYTHONPATH=src python apps/tactile_studio/launch.py \
+  --direct --raw --serial OG000265
 ```
 
-该示例默认启动完整 Tauri 工作台。应用启动时只采集触觉数据，不会自动打开 CAN-FD；
-只有操作者在夹爪控制页明确选择“连接并使能”后才加载 `dm_motor` 并发送电机命令。
+该启动器打开 Tactile Studio 工作台。应用启动时只采集触觉数据，不会自动打开 CAN-FD；
+只有操作者在夹爪控制页明确选择“连接并使能”后才装配达妙电机适配器并发送电机命令。
 
 ## 实时可视化
 
@@ -78,13 +73,13 @@ PYTHONPATH=src python examples/06_tactile_monitor.py --serial OG000265 --frames 
 并独占当前枚举到的一片或两片传感器：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py --direct
+PYTHONPATH=src python apps/tactile_studio/launch.py --direct
 ```
 
 也可以明确指定左右两片传感器：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --direct \
   --serial LEFT_SERIAL \
   --serial RIGHT_SERIAL
@@ -100,29 +95,29 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 如果只需要 S0 原始图像、不希望运行任何 GPU 推理：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py --direct --raw
+PYTHONPATH=src python apps/tactile_studio/launch.py --direct --raw
 ```
 
 显示的同时录制原始样本：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --direct \
-  --record diag_data/xense_viewer_001
+  --record diag_data/xense_studio_001
 ```
 
 双传感器模式会在指定目录下按序列号建立两个独立录制目录。
 
-使用 Mock 数据检查画面与力曲线，不需要连接传感器：
+使用 Studio 自带的模拟数据检查画面与力曲线，不需要连接传感器：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py --mock
+PYTHONPATH=src python apps/tactile_studio/launch.py --mock
 ```
 
 启用完整千觉推理面板后，可同时查看深度、标记/切向向量、法向力场及六维合力原始值：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --direct \
   --serial OG001764 \
   --inference
@@ -133,7 +128,7 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 纵轴。默认显示最近 10 秒，可通过下面的参数调整：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --direct \
   --inference \
   --history-seconds 20
@@ -149,14 +144,14 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 录制数据也可使用同一界面回放：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --replay diag_data/xense_raw_001
 ```
 
 没有桌面环境时，可以验证渲染和生成快照：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --mock --headless --frames 10 \
   --snapshot diag_data/tactile_dashboard.png
 ```
@@ -181,9 +176,9 @@ S0 的 `read_pair()` 只依次读取两路数据并报告时间差。基于缓�
 ## 录制与回放
 
 ```python
-from dm_gripper import MockTactileSensor, TactileRecorder, TactileReplay
+from dm_gripper import TactileRecorder, TactileReplay, XenseSensor
 
-with MockTactileSensor() as sensor:
+with XenseSensor("OG000265", disable_infer=True) as sensor:
     with TactileRecorder("recording", sensor_id=sensor.sensor_id) as recorder:
         for _ in range(10):
             recorder.record(sensor.read())
@@ -196,9 +191,9 @@ with TactileReplay("recording") as replay:
 真实传感器录制：
 
 ```bash
-PYTHONPATH=src python examples/06_tactile_monitor.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
+  --direct --raw \
   --serial OG000265 \
-  --frames 300 \
   --record diag_data/xense_raw_001
 ```
 

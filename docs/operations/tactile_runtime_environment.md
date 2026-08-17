@@ -55,7 +55,7 @@ CUDA Toolkit 12.9.0 + cuDNN 9.14.0.64 (CUDA 12 build)
 
 ```bash
 nvidia-smi
-python3.10 scripts/check_tactile_environment.py
+dm-gripper-check-environment
 ```
 
 S0 原始帧采集使用 `disable_infer=True`，CUDA 动态库未就绪时环境检查输出警告但不阻塞 S0。进入深度/力推理和 S1 验收前，CUDA 动态库及真实 GPU session 必须通过；运行时不得静默回退到性能未知的 CPU 路径。

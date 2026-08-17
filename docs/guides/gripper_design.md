@@ -1,55 +1,81 @@
-# 夹爪力位混合控制 — 设计概述
+# 夹爪执行器与机械构型设计
 
-> **详细算法报告**：[control_report.md](../research/control_report.md)（含数学推导、稳定性分析、实验数据）
+## 分层边界
 
-## 系统结构
+夹爪运行链路被拆成三个相互独立的选择：
 
+```text
+上层位置/限力/触觉控制
+          ↓
+机械构型：rack_and_pinion | lead_screw
+          ↓
+电机驱动：damiao | 后续其他驱动
 ```
-DM-J4310 电机 → 中心齿轮 → 双齿条 → 两指平行夹爪
+
+`HardwareConfig.motor_driver` 只选择通信协议与电机实现；机械运动学默认由当前设备标定的
+`mechanism` 选择。可选的 `HardwareConfig.mechanism` 只做显式一致性校验。两者不能合并，
+否则更换电机或只更换传动机构都会迫使上层代码改动。
+
+## 两种机械构型
+
+当前齿轮齿条和丝杠夹爪都是端点标定后的线性平行开合机构。它们共享以下公共坐标：
+
+- `0%`：机械全闭；
+- `100%`：机械全开；
+- `stroke_mm`：可选的全开物理宽度；
+- 正的公共夹持转矩：向内闭合。
+
+`core/kinematics.py` 将公共坐标转换为电机角度、速度和转矩符号。具体电机控制器不再
+自行推断齿轮齿条或丝杠方向。若后续加入非线性连杆，只需新增运动学实现，不修改触觉
+导纳控制律。
+
+## 控制模式
+
+| 模式 | 行为 | 公共 API |
+| --- | --- | --- |
+| `position` | 最小急动度轨迹移动到目标开度 | `set_position(percent)` |
+| `force_limited_position` | 向目标开度运动，同时限制电机命令力矩 | `set_position(percent, force_limit=...)` |
+| `torque` | 持续输出闭合正方向电机转矩 | `set_torque(torque_nm)` |
+| `tactile` | 触觉导纳生成连续开度和速度参考 | `grasp_force(target_force_n)` |
+
+`force_limited_position` 的 `force_limit` 单位是电机轴 Nm，不是触觉法向力 N，也不是
+触觉“力位混合”控制。
+
+## 丝杠摩擦模型
+
+LuGre 摩擦补偿保留在 `core/control/friction.py`，但不会自动启用。每份摩擦模型必须声明：
+
+```json
+{
+  "schema_version": 1,
+  "mechanism": "lead_screw",
+  "model": "lugre",
+  "parameters": {
+    "fc": 0.168,
+    "fs": 0.170,
+    "vs": 0.3,
+    "sigma0": 1000.0,
+    "sigma1": 0.34,
+    "fv": 0.002
+  }
+}
 ```
 
-## 三种控制模式
+加载时会校验模型构型与设备标定。若调用方显式设置了 `HardwareConfig.mechanism`，
+它也必须与标定一致。这能防止把丝杠辨识参数误用到齿轮齿条夹爪。模型仅作用于位置轨迹的运动阶段；触觉导纳路径继续使用自己的电机力矩
+上限，不叠加 LuGre 前馈。
 
-| 模式 | 行为 | API |
-|------|------|-----|
-| POSITION | 移动到目标位置（mm/%%/rad）| `move_to_pct(50)` |
-| TORQUE | 恒力矩输出 | `set_torque(2.0)` |
-| HYBRID | 力限位控（遇力停/柔顺）| `grip_pct(0, force_limit=3.0)` |
-
-## 核心控制架构
-
-**软件 PD + 硬件阻尼分离**：电机内部 Kp=0（不做位置控制），Kd>0（提供 10kHz 阻尼）。位置控制通过软件计算力矩经 tau_ff 下发。
-
-历史丝杠机构的 LuGre 参数不适用于当前齿轮齿条机构。默认 SDK 不再自动加载旧摩擦模型；
-只有针对当前硬件重新辨识并显式传入 `friction_path` 时，位置控制才启用摩擦前馈。
-直接视触觉恒力路径使用独立的传动前馈与 PI，见
-[`rack_pinion_tactile_force_control_spec.md`](../architecture/rack_pinion_tactile_force_control_spec.md)。
-
-## 使用的算法
-
-1. **最小急动度轨迹规划** — 5次多项式 S 曲线 → [详述](../research/control_report.md#4-算法-1最小急动度轨迹规划)
-2. **软件 PD via tau_ff** — 绕过硬件 PD 振荡 → [详述](../research/control_report.md#5-算法-2软件-pd--硬件阻尼分离)
-3. **dq_des 速度前馈** — 抵消 Kd 运动阻力 → [详述](../research/control_report.md#6-算法-3dq_des-速度前馈)
-4. **Kd 调度** — 运动/保持双阻尼 → [详述](../research/control_report.md#7-算法-4kd-调度策略)
-5. **EMA 力矩滤波** — 5Hz 截止平滑力矩 → [详述](../research/control_report.md#8-算法-5力矩-ema-低通滤波)
-6. **力位混合状态机** — 3 状态 + 迟滞 → [详述](../research/control_report.md#9-算法-6力位混合状态机)
-
-## 快速使用
+## 使用示例
 
 ```python
-from dm_motor import DmDevice, GripperController
+from dm_gripper import Gripper
 
-dev = DmDevice()
-dev.open(nom_baud_hz=1_000_000, dat_baud_hz=5_000_000, sn="YOUR_SN")
-
-with GripperController(dev, can_id=0x01, mst_id=0x11) as gripper:
-    gripper.move_to_pct(50)              # 移到 50% 开合
-    gripper.close_gripper(force_limit=3) # 力限闭合
-    gripper.set_torque(2.0)              # 恒力矩
-
-dev.close()
+with Gripper(
+    calib_path="lead-screw-calibration.json",
+    friction_path="lead-screw-friction.json",
+) as gripper:
+    gripper.set_position(50)
+    gripper.set_position(0, force_limit=0.3)
 ```
 
-## 参数调节
-
-见 [参数速查表](../research/control_report.md#13-参数速查表)。
+机械标定、最大速度测试和日常 commissioning 统一在 Tactile Studio 中完成。

@@ -1,7 +1,8 @@
 # 架构文档
 
 - [`target.md`](target.md)：模块化单仓库的目标边界、目录、配置、构建和质量门。
-- [`continuous_tactile_force_position_control.md`](continuous_tactile_force_position_control.md)：连续触觉控制设计。
-- [`rack_pinion_tactile_force_control_spec.md`](rack_pinion_tactile_force_control_spec.md)：齿轮齿条机构的控制规范。
+- [`source-code-boundaries.md`](source-code-boundaries.md)：正式代码、独立应用和测试代码的交付归属。
+- [`../guides/gripper_design.md`](../guides/gripper_design.md)：齿轮齿条/丝杠机械构型与执行器边界。
+- [`../guides/direct_tactile_force_api.md`](../guides/direct_tactile_force_api.md)：当前连续触觉恒力控制律。
 
-当前结构迁移遵循“保持控制行为、先建立边界和兼容层”的原则。`dm_gripper` 已成为唯一实现，旧命名空间只转发到同一个模块对象；后续算法改动必须在独立变更中进行。
+`dm_gripper` 是唯一 SDK 实现，不保留旧命名空间或旧控制接口转发。新增能力必须遵守目标依赖方向并通过架构契约测试。

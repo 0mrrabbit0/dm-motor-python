@@ -18,18 +18,18 @@ cd ..
 默认以只读方式观察另一个触觉程序，不打开 Xense 设备：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py
+PYTHONPATH=src python apps/tactile_studio/launch.py
 ```
 
 例如先运行 `10_direct_tactile_force_grasp.py`，再执行上面的命令。SDK 中的
-`Gripper.connect_tactile()` 会自动发布最新的双侧传感器状态、图像和推理输出；Viewer
+`Gripper.connect_tactile()` 会自动发布最新的双侧传感器状态、图像和推理输出；Studio
 通过用户私有的 Unix Socket 订阅，停止或切换画面都不会接管设备，也不会阻塞力控采集。
-若 Viewer 先启动，它会停留在等待状态，触觉程序启动后自动接入。
+若 Studio 先启动，它会停留在等待状态，触觉程序启动后自动接入。
 
-让 Viewer 独立拥有并自动检测一到两个 Xense 传感器：
+让 Studio 独立拥有并自动检测一到两个 Xense 传感器：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py --direct --inference
+PYTHONPATH=src python apps/tactile_studio/launch.py --direct --inference
 ```
 
 桌面启动器会探测可同时导入 XenseSDK、DM `usb_class` 和 OpenCV 的 CPython
@@ -39,14 +39,14 @@ PYTHONPATH=src python examples/07_tactile_viewer.py --direct --inference
 明确选择左右传感器：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --direct --serial LEFT_SERIAL --serial RIGHT_SERIAL --inference
 ```
 
 无需硬件的完整双通道预览：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --mock --mock-sensors 2 --inference
 ```
 
@@ -54,15 +54,22 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 目录直接执行 `npm run tauri dev`，应先设置 `DM_TACTILE_STUDIO_PYTHON`，否则 Tauri
 只能使用当前 `PATH` 中的 `python3`。
 
+已有标定时，Studio 会从 `gripper_calibration.json` 读取并锁定齿轮齿条或丝杠机构。
+首次标定时无需增加启动参数：在“机械标定”页面的“机械传动构型”下拉框选择
+“齿轮齿条平行夹爪”或“丝杠平行夹爪”，确认工作区清空后再开始标定。选择结果会和
+开闭角、物理行程一起写入标定文件。
+
+丝杠 LuGre 模型只在显式增加 `--friction-model /path/to/model.json` 时加载。
+
 ## 四个工作区
 
 - **触觉场**：以中央双侧标本台显示表面、深度、法向力场和矢量覆盖；同时显示六维
   合力、帧率、数据年龄、推理后端和最近 12 秒力曲线。双侧传感器不再拆成八张同权卡片。
-- **夹爪控制**：提供百分比、毫米和弧度定位，完全开合，恒扭矩，力位混合闭合，
+- **夹爪控制**：提供百分比、毫米和弧度定位，完全开合，恒扭矩，转矩限幅位置闭合，
   保持/禁用/立即停机，以及实时开度、速度、扭矩、温度曲线和控制参数编辑。
-- **机械标定**：按真实机械动作推进限位搜索、方向确认、闭合端置零和映射保存；方向
-  对话框只会在夹爪已经到达 Limit B 后出现。这里也包含 `gripper_demo.py` 的空载最大
-  打开速度测试与结果可视化。
+- **机械标定**：先选择机械传动构型，再按真实机械动作推进限位搜索、方向确认、闭合端置零和映射保存；方向
+  对话框只会在夹爪已经到达 Limit B 后出现。这里同时提供空载最大打开速度测试与
+  结果可视化，不再维护另一套终端标定工具。
 - **系统诊断**：集中显示 Python 引擎、Xense 通道、DM4310 控制循环、行程映射、
   推理输出契约、数据延迟和带时间戳的操作/异常事件。
 
@@ -88,7 +95,7 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 原有 OpenCV 渲染器保留给 CI 和脚本截图：
 
 ```bash
-PYTHONPATH=src python examples/07_tactile_viewer.py \
+PYTHONPATH=src python apps/tactile_studio/launch.py \
   --mock --headless --frames 10 --snapshot /tmp/tactile.png
 ```
 
@@ -98,7 +105,7 @@ PYTHONPATH=src python examples/07_tactile_viewer.py \
 ## 前端开发和构建
 
 ```bash
-cd studio
+cd apps/tactile_studio
 npm run dev          # 浏览器开发预览；追加 ?preview=1 使用显式模拟数据
 npm run build        # TypeScript + Vite 生产构建
 npm run tauri -- dev # 原生窗口 + Python 硬件引擎
