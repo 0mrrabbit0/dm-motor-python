@@ -16,8 +16,15 @@ import argparse
 import sys
 import termios
 import tty
+from pathlib import Path
 
 from dm_gripper import Gripper
+
+
+_EXAMPLE_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CALIBRATION = _EXAMPLE_ROOT / "configs/gripper_calibration.json"
+if not DEFAULT_CALIBRATION.is_file():
+    DEFAULT_CALIBRATION = _EXAMPLE_ROOT / "gripper_calibration.json"
 
 
 class KeyReader:
@@ -65,12 +72,21 @@ def main() -> None:
         default=None,
         help="DM-USB2FDCAN serial number; omit to auto-detect.",
     )
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        default=DEFAULT_CALIBRATION,
+        help="Calibration JSON for this motor/gripper pair.",
+    )
     args = parser.parse_args()
     if not 0.1 <= args.speed <= 1.0:
         parser.error("--speed must be between 0.1 and 1.0")
 
     print("Connecting to DM gripper...")
-    with Gripper(adapter_sn=args.adapter_sn) as gripper:
+    with Gripper(
+        adapter_sn=args.adapter_sn,
+        calib_path=str(args.calibration),
+    ) as gripper:
         print("Connected: [o] open  [c] close  [s] stop  [p] state  [q] quit")
         print_state(gripper)
 

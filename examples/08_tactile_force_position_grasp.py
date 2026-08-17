@@ -14,8 +14,7 @@ if _SOURCE_ROOT.is_dir():
     sys.path[:] = [entry for entry in sys.path if entry != _source_root_text]
     sys.path.insert(0, _source_root_text)
 
-from dm_gripper import Gripper, TactileControlError
-from dm_tactile import TactileSystemConfig
+from dm_gripper import Gripper, TactileControlError, TactileSystemConfig
 
 
 def parse_args() -> argparse.Namespace:

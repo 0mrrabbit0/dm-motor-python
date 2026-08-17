@@ -1,10 +1,13 @@
 import unittest
 
 from dm_tactile import (
+    AdmittanceConfig,
+    AdmittanceProfile,
     DirectForceController,
     DirectForceControllerConfig,
     DirectForceGraspCommand,
     DirectForcePhase,
+    SlipControlConfig,
     TactileControlError,
     TactileControllerConfig,
     TactileObservation,
@@ -16,6 +19,9 @@ def _observation(
     force_n: float,
     *,
     slip_probability: float = 0.0,
+    marker_speed: float | None = None,
+    marker_entropy_rate: float | None = None,
+    contact_confidence: float | None = None,
 ) -> TactileObservation:
     return TactileObservation(
         sensor_id=sensor_id,
@@ -25,9 +31,13 @@ def _observation(
         normal_force_n=force_n,
         shear_force_n=0.0,
         penetration_mm=None,
-        contact_confidence=1.0 if force_n > 0.0 else 0.0,
+        contact_confidence=(
+            1.0 if force_n > 0.0 else 0.0
+        ) if contact_confidence is None else contact_confidence,
         slip_probability=slip_probability,
         instant_normal_force_n=force_n,
+        marker_speed=marker_speed,
+        marker_entropy_rate=marker_entropy_rate,
     )
 
 
@@ -77,15 +87,25 @@ class ContinuousForceAdmittanceTests(unittest.TestCase):
         *,
         opening: float = 80.0,
         slip_probability: float = 0.0,
+        marker_speed: float | None = None,
+        marker_entropy_rate: float | None = None,
     ):
         if right_force_n is None:
             right_force_n = left_force_n
         return controller.update(
             _observation(
-                "LEFT", left_force_n, slip_probability=slip_probability
+                "LEFT",
+                left_force_n,
+                slip_probability=slip_probability,
+                marker_speed=marker_speed,
+                marker_entropy_rate=marker_entropy_rate,
             ),
             _observation(
-                "RIGHT", right_force_n, slip_probability=slip_probability
+                "RIGHT",
+                right_force_n,
+                slip_probability=slip_probability,
+                marker_speed=marker_speed,
+                marker_entropy_rate=marker_entropy_rate,
             ),
             actual_opening_pct=opening,
             now_s=time_s,
@@ -181,15 +201,60 @@ class ContinuousForceAdmittanceTests(unittest.TestCase):
             now_s=0.0,
         )
 
-        output = self._step(
-            controller,
-            0.1,
-            0.3,
-            slip_probability=1.0,
-        )
+        for time_s in (0.1, 0.2, 0.3, 0.4):
+            output = self._step(
+                controller,
+                time_s,
+                0.3,
+                slip_probability=1.0,
+                marker_speed=20.0,
+                marker_entropy_rate=5.0,
+            )
 
         self.assertGreater(output.adaptive_force_n, 0.3)
         self.assertLessEqual(output.adaptive_force_n, 0.6)
+
+    def test_static_shear_slip_score_does_not_create_positive_feedback(self):
+        controller = DirectForceController(self.force_config, self.safety)
+        controller.start(
+            DirectForceGraspCommand(
+                target_force_n=0.3,
+                timeout_s=5.0,
+                adaptive_slip=True,
+            ),
+            actual_opening_pct=80.0,
+            now_s=0.0,
+        )
+
+        for time_s in (0.1, 0.2, 0.3, 0.4, 0.5):
+            output = self._step(
+                controller,
+                time_s,
+                0.3,
+                slip_probability=1.0,
+            )
+
+        self.assertAlmostEqual(output.adaptive_force_n, 0.3)
+
+    def test_over_target_force_reverses_without_contact_speed_cap(self):
+        controller = self._new_controller()
+        free_1 = self._step(controller, 0.01, 0.0)
+        free_2 = self._step(controller, 0.02, 0.0, opening=79.9)
+        contact = self._step(controller, 0.03, 0.6, opening=79.7)
+        opening = self._step(controller, 0.04, 0.6, opening=79.7)
+
+        self.assertGreater(free_2.close_speed_pct_s, free_1.close_speed_pct_s)
+        self.assertLess(contact.close_speed_pct_s, free_2.close_speed_pct_s)
+        self.assertLess(opening.close_speed_pct_s, -4.0)
+
+    def test_falling_force_does_not_add_outward_motion_damping(self):
+        controller = self._new_controller()
+        high = self._step(controller, 0.01, 0.9)
+        falling = self._step(controller, 0.02, 0.6, opening=80.1)
+
+        self.assertLess(high.close_speed_pct_s, 0.0)
+        self.assertLess(falling.close_speed_pct_s, 0.0)
+        self.assertLess(falling.close_speed_pct_s, -4.0)
 
     def test_calibrated_mechanical_limits_block_outward_or_inward_motion(self):
         at_closed = self._new_controller(opening=0.0)
@@ -219,6 +284,53 @@ class ContinuousForceAdmittanceTests(unittest.TestCase):
             DirectForceControllerConfig(max_close_speed_pct_s=101.0)
         with self.assertRaisesRegex(ValueError, "slip_target_multiplier"):
             DirectForceControllerConfig(slip_target_multiplier=0.9)
+
+    def test_admittance_profiles_and_partial_mapping_preserve_device_limits(self):
+        delicate = AdmittanceConfig.from_profile(AdmittanceProfile.DELICATE)
+        updated = self.force_config.with_admittance_config(delicate)
+
+        self.assertEqual(updated.admittance_config(), delicate)
+        self.assertEqual(updated.motor_kp, self.force_config.motor_kp)
+        self.assertEqual(updated.motor_kd, self.force_config.motor_kd)
+        self.assertEqual(
+            updated.motor_torque_limit_nm,
+            self.force_config.motor_torque_limit_nm,
+        )
+        self.assertEqual(
+            updated.slip_control_config(),
+            self.force_config.slip_control_config(),
+        )
+
+    def test_admittance_update_is_rejected_while_force_control_is_active(self):
+        controller = self._new_controller()
+
+        with self.assertRaisesRegex(TactileControlError, "stop tactile force control"):
+            controller.configure_admittance(
+                AdmittanceConfig.from_profile(AdmittanceProfile.TWEEZER)
+            )
+
+    def test_slip_configuration_is_independent_from_admittance(self):
+        controller = DirectForceController(self.force_config, self.safety)
+        original_admittance = controller.get_admittance_config()
+        configured = SlipControlConfig(
+            target_multiplier=1.5,
+            motion_gate=0.8,
+            persistence=0.4,
+            probability_threshold=0.8,
+        )
+
+        controller.configure_slip_control(configured)
+
+        self.assertEqual(controller.get_slip_control_config(), configured)
+        self.assertEqual(controller.get_admittance_config(), original_admittance)
+
+    def test_public_configuration_models_validate_ranges(self):
+        with self.assertRaisesRegex(ValueError, "max_open_speed"):
+            AdmittanceConfig(max_open_speed=61.0)
+        with self.assertRaisesRegex(ValueError, "probability_threshold"):
+            SlipControlConfig(probability_threshold=1.0)
+        with self.assertRaisesRegex(ValueError, "unknown admittance profile"):
+            AdmittanceConfig.from_profile("unsupported")
 
 
 if __name__ == "__main__":

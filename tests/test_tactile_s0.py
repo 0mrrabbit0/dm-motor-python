@@ -165,6 +165,26 @@ class XenseAdapterTests(unittest.TestCase):
         self.assertEqual(sample.force_resultant.shape, (6,))
         self.assertTrue(sample.has(TactileOutput.TIMESTAMP))
 
+    def test_output_selection_can_change_between_reads(self):
+        with XenseSensor(
+            "LEFT001",
+            outputs=(TactileOutput.RECTIFY,),
+            disable_infer=False,
+            sensor_class=_FakeSensorClass,
+        ) as sensor:
+            surface = sensor.read()
+            sensor.set_outputs((TactileOutput.DEPTH,))
+            depth = sensor.read()
+
+        self.assertIsNotNone(surface.rectify)
+        self.assertIsNone(surface.depth)
+        self.assertIsNone(depth.rectify)
+        self.assertIsNotNone(depth.depth)
+        self.assertEqual(
+            sensor.outputs,
+            (TactileOutput.DEPTH, TactileOutput.TIMESTAMP),
+        )
+
     def test_inferred_output_requires_inference_enabled(self):
         with self.assertRaises(ValueError):
             XenseSensor(

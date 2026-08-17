@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
 import time
 from pathlib import Path
@@ -19,8 +20,7 @@ if _SOURCE_ROOT.is_dir():
     sys.path[:] = [entry for entry in sys.path if entry != _source_root_text]
     sys.path.insert(0, _source_root_text)
 
-from dm_gripper import Gripper, TactileControlError
-from dm_tactile import TactileSystemConfig
+from dm_gripper import Gripper, TactileControlError, TactileSystemConfig
 
 
 def parse_args() -> argparse.Namespace:
@@ -30,8 +30,16 @@ def parse_args() -> argparse.Namespace:
             "target, contact state machine, or per-call maximum-force gate."
         )
     )
-    parser.add_argument("--left", required=True, help="left Xense serial number")
-    parser.add_argument("--right", required=True, help="right Xense serial number")
+    parser.add_argument(
+        "--left",
+        default=None,
+        help="left Xense serial number; defaults to the validated config",
+    )
+    parser.add_argument(
+        "--right",
+        default=None,
+        help="right Xense serial number; defaults to the validated config",
+    )
     parser.add_argument("--config", required=True, help="validated tactile JSON config")
     parser.add_argument(
         "--calibration",
@@ -71,7 +79,12 @@ def main() -> None:
 
     config = TactileSystemConfig.load(config_path)
     config.require_validated()
-    if config.left.serial_number != args.left or config.right.serial_number != args.right:
+    left_serial = args.left or config.left.serial_number
+    right_serial = args.right or config.right.serial_number
+    if (
+        config.left.serial_number != left_serial
+        or config.right.serial_number != right_serial
+    ):
         raise SystemExit("sensor serial numbers do not match the tactile configuration")
 
     print("Safety: clear the closing path and keep an emergency stop within reach.")
@@ -91,17 +104,28 @@ def main() -> None:
             calib_path=None if calibration_path is None else str(calibration_path)
         ) as gripper:
             gripper.connect_tactile(
-                args.left,
-                args.right,
+                left_serial,
+                right_serial,
                 config_path=str(config_path),
             )
-            result = gripper.grasp_force(
-                target_force_n=args.force,
-                slip_control=args.slip_control,
-                tactile_failure_policy=args.tactile_failure_policy,
-                timeout_s=args.timeout,
-            )
+            # XenseSDK may replace SIGINT while opening cameras. This CLI owns
+            # the main thread, so restore Python's KeyboardInterrupt behavior.
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+            try:
+                result = gripper.grasp_force(
+                    target_force_n=args.force,
+                    slip_control=args.slip_control,
+                    tactile_failure_policy=args.tactile_failure_policy,
+                    timeout_s=args.timeout,
+                )
+            except KeyboardInterrupt:
+                print("\nStop requested.")
+                gripper.stop_tactile()
+                return
             print(f"first acquisition: {result}")
+            # Also cover a late Xense inference initialization during the
+            # blocking first-acquisition call.
+            signal.signal(signal.SIGINT, signal.default_int_handler)
             if not result.success:
                 imbalance_n = abs(result.left_force_n - result.right_force_n)
                 force_error_n = args.force - result.actual_force_n
@@ -147,10 +171,8 @@ def main() -> None:
                         raise SystemExit(state.fault or state.terminal_reason)
                     time.sleep(0.05)
             except KeyboardInterrupt:
-                print("\nRelease requested.")
-                gripper.release_force()
-                while gripper.get_force_state().lifecycle.value == "releasing":
-                    time.sleep(0.02)
+                print("\nStop requested.")
+                gripper.stop_tactile()
     except TactileControlError as exc:
         raise SystemExit(f"tactile control error [{exc.code.value}]: {exc}") from exc
 

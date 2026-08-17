@@ -7,7 +7,7 @@ import argparse
 import time
 from pathlib import Path
 
-from dm_tactile import MockTactileSensor, TactileRecorder, XenseSensor
+from dm_gripper import MockTactileSensor, TactileRecorder, XenseSensor
 
 
 def parse_args() -> argparse.Namespace:

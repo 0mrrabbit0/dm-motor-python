@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dm_tactile import (
+from dm_gripper import (
     SynchronizedTactileReader,
     TactileOutput,
     XenseSensor,
@@ -351,6 +351,9 @@ def main() -> None:
             "motor_kd": 0.4,
             "motor_torque_limit_nm": 0.25,
             "slip_target_multiplier": 2.0,
+            "slip_motion_gate_pct_s": 1.0,
+            "slip_persistence_s": 0.25,
+            "slip_probability_threshold": 0.7,
         },
     }
     output.parent.mkdir(parents=True, exist_ok=True)
