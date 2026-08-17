@@ -139,6 +139,7 @@ def _write_manifest(
     release_version: str,
     wheel: Path,
     deb: Path,
+    source_state: dict[str, Any],
 ) -> None:
     manifest = {
         "schema_version": 1,
@@ -151,7 +152,7 @@ def _write_manifest(
             "gpu": profile["requires_gpu"],
         },
         "built_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "source": _git_state(),
+        "source": source_state,
         "artifacts": {
             wheel.name: sha256(wheel),
             deb.name: sha256(deb),
@@ -184,6 +185,7 @@ def assemble(profile_name: str) -> tuple[Path, Path, Path]:
     archive = DELIVERY_ROOT / f"{delivery_name}.tar.gz"
     archive_hash = DELIVERY_ROOT / f"{archive.name}.sha256"
     DELIVERY_ROOT.mkdir(parents=True, exist_ok=True)
+    source_state = _git_state()
 
     with tempfile.TemporaryDirectory(prefix=f".{delivery_name}-", dir=DELIVERY_ROOT) as temp:
         stage = Path(temp) / delivery_name
@@ -236,6 +238,7 @@ def assemble(profile_name: str) -> tuple[Path, Path, Path]:
             release_version=release_version,
             wheel=wheel,
             deb=deb,
+            source_state=source_state,
         )
         _write_checksums(stage)
 

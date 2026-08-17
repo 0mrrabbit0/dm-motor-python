@@ -320,6 +320,15 @@ assert GripperController is not None
         self.assertIn("requires_tactile = true", tactile_profile)
         self.assertIn("requires_gpu = true", tactile_profile)
 
+    def test_delivery_captures_git_state_before_creating_staging_directory(self):
+        assembler = (ROOT / "packaging/assemble_delivery.py").read_text(
+            encoding="utf-8"
+        )
+        snapshot = assembler.index("source_state = _git_state()")
+        staging = assembler.index("with tempfile.TemporaryDirectory")
+        self.assertLess(snapshot, staging)
+        self.assertIn("source_state=source_state", assembler)
+
     def test_maintenance_modules_are_compiled_for_binary_delivery(self):
         setup_script = (ROOT / "packaging/setup.py").read_text(encoding="utf-8")
         for module in (
