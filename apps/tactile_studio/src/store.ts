@@ -7,6 +7,7 @@ import type {
   ForceControlState,
   HistoryPoint,
   LogEntry,
+  MotorAdapterInfo,
   MotorCommissioningState,
   MotorRuntimeConfig,
   MotorState,
@@ -25,6 +26,7 @@ interface StudioState {
   backendPython: string | null;
   motorRuntimeError: string | null;
   motorRuntimeConfig: MotorRuntimeConfig;
+  motorAdapter: MotorAdapterInfo | null;
   motorCommissioning: MotorCommissioningState;
   tactileState: "starting" | "online" | "paused" | "fault" | "offline";
   motorConnected: boolean;
@@ -158,6 +160,7 @@ export const useStudioStore = create<StudioState>((set) => ({
   backendPython: null,
   motorRuntimeError: null,
   motorRuntimeConfig: { canId: 1, masterId: 17 },
+  motorAdapter: null,
   motorCommissioning: {
     phase: "idle",
     message: "等待开始",
@@ -247,6 +250,7 @@ export const useStudioStore = create<StudioState>((set) => ({
         backendOnline: false,
         backendPython: null,
         motorRuntimeError: null,
+        motorAdapter: null,
         motorCommissioning: {
           phase: "idle",
           message: "等待开始",
@@ -279,6 +283,7 @@ export const useStudioStore = create<StudioState>((set) => ({
         backendOnline: false,
         tactileState: "offline",
         motorConnected: false,
+        motorAdapter: null,
         forceControl: idleForceControl(),
         motorCommissioning: current.motorCommissioning.running
           ? {
@@ -321,7 +326,18 @@ export const useStudioStore = create<StudioState>((set) => ({
       return;
     }
     if (event.type === "motor_connection") {
-      set({ motorConnected: Boolean(event.connected) });
+      const connected = Boolean(event.connected);
+      set({
+        motorConnected: connected,
+        motorAdapter: connected
+          ? {
+              adapterType: String(event.adapter_type || "unknown"),
+              adapterSerial: event.adapter_serial ? String(event.adapter_serial) : null,
+              serialPort: event.serial_port ? String(event.serial_port) : null,
+              canProfile: String(event.can_profile || "unknown"),
+            }
+          : null,
+      });
       return;
     }
     if (event.type === "motor_commissioning") {

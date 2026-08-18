@@ -55,6 +55,7 @@ export function ControlPage() {
     backendOnline,
     forceControl,
     motor,
+    motorAdapter,
     motorCommissioning,
     motorConnected,
     motorHistory,
@@ -125,6 +126,9 @@ export function ControlPage() {
   };
   const commissionComplete = motorCommissioning.phase === "complete";
   const commissionFailed = motorCommissioning.phase === "failed";
+  const commissionedProfile = motorCommissioning.result?.target_profile
+    ? String(motorCommissioning.result.target_profile)
+    : null;
 
   return (
     <motion.section className="workspace control-page" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -193,7 +197,8 @@ export function ControlPage() {
             <div><span>电机 CAN ID</span><strong>{formatCanId(motorRuntimeConfig.canId)}</strong></div>
             <div><span>反馈 MST ID</span><strong>{formatCanId(motorRuntimeConfig.masterId)}</strong></div>
             <div><span>控制模式</span><strong>MIT · 1</strong></div>
-            <div><span>CAN-FD</span><strong>1 Mbit/s · 5 Mbit/s</strong></div>
+            <div><span>适配器</span><strong>自动识别</strong></div>
+            <div><span>目标总线</span><strong>{commissionedProfile || "随适配器配置"}</strong></div>
           </div>
           <div className="commissioning-scope">
             <GearSix size={20} weight="duotone" />
@@ -232,7 +237,7 @@ export function ControlPage() {
             </div>
           )}
           <p className="commissioning-footnote">
-            请只连接一个待配置电机并保持上电。初始化成功后，再连接夹爪并进入“机械标定”建立行程映射。
+            请只连接一个待配置电机并保持上电。USB2CAN 会配置为经典 CAN 1M，USB2FDCAN 会配置为 CAN-FD 1M/5M。初始化成功后，再进入“机械标定”建立行程映射。
           </p>
         </div>
       </Modal>
@@ -240,7 +245,7 @@ export function ControlPage() {
       <div className="control-layout">
         <div className="gripper-stage panel">
           <div className="panel-toolbar">
-            <div className="panel-title"><span className="panel-title__icon"><HandGrabbing size={18} /></span><div><strong>DM4310 夹爪</strong><span>{stateLabel}</span></div></div>
+            <div className="panel-title"><span className="panel-title__icon"><HandGrabbing size={18} /></span><div><strong>DM4310 夹爪</strong><span>{stateLabel}{motorAdapter ? ` · ${motorAdapter.adapterType.toUpperCase()} · ${motorAdapter.canProfile}` : ""}</span></div></div>
             <span className={`connection-badge ${motorConnected ? "is-online" : ""}`}>{motorConnected ? "LOOP 200 HZ" : "OFFLINE"}</span>
           </div>
           <GripperVisual opening={motor.opening_pct} torque={motor.torque} />

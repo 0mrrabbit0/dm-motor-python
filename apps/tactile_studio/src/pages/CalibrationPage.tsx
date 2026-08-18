@@ -115,7 +115,7 @@ function MechanicalCalibrationPanel() {
           <div className="safety-seal"><ShieldCheck size={28} weight="duotone" /><div><strong>动作前检查</strong><span>标定将主动接触机械硬限位</span></div></div>
           <ul className="safety-list">
             <li><Check /> 夹爪工作区内没有物体或手指</li>
-            <li><Check /> 电机供电与 CAN-FD 连接稳定</li>
+            <li><Check /> 电机供电与 CAN 适配器连接稳定</li>
             <li><Check /> 可以立即切断物理电源</li>
           </ul>
           <SelectField

@@ -1529,13 +1529,11 @@ class MotorEngine(threading.Thread):
             read_commissioning_mechanism,
         )
 
-        self._emitter.log("info", "正在打开 CAN-FD 1M / 5M")
+        self._emitter.log("info", "正在自动识别 DM USB2CAN / USB2FDCAN")
         device = DmDevice()
         controller = None
         try:
             device.open(
-                nom_baud_hz=1_000_000,
-                dat_baud_hz=5_000_000,
                 sn=self._config.adapter_serial,
             )
             for _ in range(5):
@@ -1586,8 +1584,20 @@ class MotorEngine(threading.Thread):
             raise
         self._device = device
         self._controller = controller
-        self._emitter.emit("motor_connection", connected=True)
-        self._emitter.log("success", "夹爪已连接，控制循环运行中")
+        self._emitter.emit(
+            "motor_connection",
+            connected=True,
+            adapter_type=device.adapter_type,
+            adapter_serial=device.adapter_serial,
+            serial_port=device.serial_port,
+            can_profile=(
+                "CAN 1M" if device.adapter_type == "usb2can" else "CAN-FD 1M/5M"
+            ),
+        )
+        self._emitter.log(
+            "success",
+            f"夹爪已通过 {device.adapter_type} 连接，控制循环运行中",
+        )
 
     def _disconnect(self) -> None:
         controller, device = self._controller, self._device
@@ -1713,7 +1723,11 @@ class MotorEngine(threading.Thread):
                 mechanism=mechanism,
                 can_id=self._config.can_id,
                 master_id=self._config.master_id,
-                adapter_serial=self._config.adapter_serial,
+                adapter_serial=(
+                    self._device.adapter_serial
+                    if self._device is not None
+                    else self._config.adapter_serial
+                ),
             )
             self._active_calibration_path = Path(record.path)
             controller.enable()

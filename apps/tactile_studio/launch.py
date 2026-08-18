@@ -19,7 +19,6 @@ from contextlib import ExitStack
 from pathlib import Path
 
 WINDOW_NAME = "DM Tactile Studio"
-DEFAULT_ADAPTER_SN = "14AA044B241402B10DDBDAFE448040BB"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 LEGACY_CALIBRATION = REPOSITORY_ROOT / "gripper_calibration.json"
 LEGACY_TACTILE_CONTROL = REPOSITORY_ROOT / "tactile_control.json"
@@ -150,8 +149,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--adapter-sn",
-        default=DEFAULT_ADAPTER_SN,
-        help="DM CAN-FD adapter serial number; use an empty value for auto-detection",
+        default="",
+        help="DM USB2CAN/USB2FDCAN serial number; empty means auto-detection",
     )
     parser.add_argument(
         "--can-id",

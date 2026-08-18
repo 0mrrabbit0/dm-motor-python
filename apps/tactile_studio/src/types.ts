@@ -45,6 +45,13 @@ export interface MotorRuntimeConfig {
   masterId: number;
 }
 
+export interface MotorAdapterInfo {
+  adapterType: "usb2can" | "usb2fdcan" | string;
+  adapterSerial: string | null;
+  serialPort: string | null;
+  canProfile: string;
+}
+
 export interface MotorCommissioningState {
   phase: string;
   message: string;
