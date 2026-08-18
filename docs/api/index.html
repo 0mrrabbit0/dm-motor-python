@@ -48,7 +48,7 @@
         <section id="quick-start">
           <h2>快速开始</h2>
           <h3>1. 校验并安装完整 SDK</h3>
-          <p>客户机预装 Miniconda 或 Anaconda 后，一键安装器会创建或更新 <code>dm_xense</code>，并统一安装 Python 3.10、CUDA 12.9、cuDNN 9.14、XenseSDK 和本 SDK，避免系统 Python 与用户级包冲突。</p>
+          <p>客户机预装 Miniconda 或 Anaconda 后，一键安装器会创建或更新 <code>dm_xense</code>，并统一安装 Python 3.10、CUDA 12.9、cuDNN 9.14、XenseSDK 和本 SDK</p>
           <div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>cd dm-gripper-sdk-0.2.1
 sha256sum -c SHA256SUMS
 ./install.sh
@@ -60,9 +60,9 @@ sha256sum -c SHA256SUMS
   --config configs/tactile_control.json \
   --force 0.30 \
   --timeout 30</code></pre></div>
-          <p>触觉推理强制使用 GPU，不允许静默降级 CPU。完整的客户机硬件条件、系统库检查和仅基础控制安装方式见<a href="configuration.html#tactile-runtime">视触觉运行环境</a>。</p>
+          <p>完整的客户机硬件条件、系统库检查和仅基础控制安装方式见<a href="configuration.html#tactile-runtime">视触觉运行环境</a>。</p>
 
-          <h3>3. 第一次位置控制</h3>
+          <h3>3. 位置控制示例</h3>
           <div class="code-block"><div class="code-label">Python</div><button class="copy-code" type="button">复制</button><pre><code>from dm_gripper import Gripper
 
 with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
@@ -75,7 +75,7 @@ with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
 
         <section id="force-control">
           <h2>连续恒力抓取</h2>
-          <p><code>grasp_force()</code> 不要求物体宽度、目标开口或每次调用的最大力参数。控制器在自由空间快速闭合，接触后由同一条连续变阻尼导纳控制律维持每指平均法向力；物体形变或被突然撤走时无需重新切换模式。</p>
+          <p><code>grasp_force()</code> 不要求物体宽度、目标开口或每次调用的最大力参数。控制器在自由空间快速闭合，接触后由同一条连续变阻尼导纳控制律维持每指平均法向力。</p>
           <div class="flow" aria-label="连续力控过程">
             <div><b>01 · FREE MOTION</b><span>按配置的自由空间速度向内探索。</span></div>
             <div><b>02 · CONTACT</b><span>触觉力自然进入控制律，连续减速。</span></div>
@@ -118,7 +118,6 @@ with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
 ├── requirements/      # 视触觉运行时锁文件
 ├── examples/          # 可直接运行的正式示例
 └── docs/              # 本 API 查询网页</code></pre></div>
-          <p>SDK 不交付源代码、测试、辨识过程脚本、调试曲线或 Tactile Studio 前端。安装器从千觉正式 PyPI 发布包取得 XenseSDK，不修改或重新封装其内容。</p>
         </section>
 
         <footer class="doc-footer">DM Gripper SDK 0.2.1 · Offline API Reference · 2026-08-14</footer>
