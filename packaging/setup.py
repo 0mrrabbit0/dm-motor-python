@@ -26,6 +26,7 @@ SDK_VERSION = version()
 COMPILED_MODULES = {
     "dm_gripper.hal.motor.damiao.controller",
     "dm_gripper.hal.motor.damiao.device",
+    "dm_gripper.hal.motor.damiao.usb2can",
     "dm_gripper.infrastructure.config.calibration",
     "dm_gripper.infrastructure.config.friction_model",
     "dm_gripper.hal.tactile.xense.sensor",

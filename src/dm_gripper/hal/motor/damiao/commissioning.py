@@ -5,11 +5,11 @@ gripper calibration deliberately remain separate commissioning operations.
 """
 
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from typing import Any, Callable
+from typing import Any
 
 from .device import DmCommunicationError, DmDevice
-
 
 RID_MASTER_ID = 7
 RID_CAN_ID = 8
@@ -18,7 +18,8 @@ RID_CAN_BAUD = 35
 
 FACTORY_CAN_ID = 0x01
 TARGET_CONTROL_MODE = 1
-TARGET_CAN_BAUD = 9
+CAN_BAUD_CLASSIC_1M = 4
+CAN_BAUD_FD_1M_5M = 9
 
 _PARAMETER_NAMES = {
     RID_MASTER_ID: "MST_ID",
@@ -30,6 +31,10 @@ _COMMUNICATION_PROFILES = (
     (1_000_000, 5_000_000, "CAN-FD 1M/5M"),
     (1_000_000, 1_000_000, "CAN 1M"),
 )
+_TARGET_PROFILES = {
+    "usb2fdcan": (1_000_000, 5_000_000, CAN_BAUD_FD_1M_5M, "CAN-FD 1M/5M"),
+    "usb2can": (1_000_000, 1_000_000, CAN_BAUD_CLASSIC_1M, "CAN 1M"),
+}
 
 ProgressCallback = Callable[[str, str], None]
 DeviceFactory = Callable[[], DmDevice]
@@ -40,6 +45,8 @@ class MotorCommissioningResult:
     """Verified communication baseline written to one DaMiao motor."""
 
     source_profile: str
+    adapter_type: str
+    target_profile: str
     source_can_id: int
     target_can_id: int
     target_master_id: int
@@ -104,11 +111,17 @@ def _probe_motor(
     *,
     target_can_id: int,
     adapter_serial: str | None,
+    adapter_type: str,
+    serial_port: str | None,
+    serial_baud_hz: int,
     device_factory: DeviceFactory,
-) -> tuple[DmDevice, int, str]:
+) -> tuple[DmDevice, int, str, str]:
     candidates = tuple(dict.fromkeys((target_can_id, FACTORY_CAN_ID)))
     failures: list[str] = []
-    for nominal_baud, data_baud, profile_name in _COMMUNICATION_PROFILES:
+    profiles = _COMMUNICATION_PROFILES
+    if adapter_type == "usb2can":
+        profiles = tuple(profile for profile in profiles if profile[1] == 1_000_000)
+    for nominal_baud, data_baud, profile_name in profiles:
         for candidate_id in candidates:
             device = device_factory()
             try:
@@ -116,6 +129,9 @@ def _probe_motor(
                     nom_baud_hz=nominal_baud,
                     dat_baud_hz=data_baud,
                     sn=adapter_serial,
+                    adapter_type=adapter_type,
+                    serial_port=serial_port,
+                    serial_baud_hz=serial_baud_hz,
                 )
                 device.read_param_value(
                     candidate_id,
@@ -128,11 +144,25 @@ def _probe_motor(
                 )
                 _close_quietly(device)
                 continue
-            return device, candidate_id, profile_name
+            resolved_adapter = getattr(device, "adapter_type", None)
+            if resolved_adapter not in _TARGET_PROFILES:
+                _close_quietly(device)
+                raise DmCommunicationError(
+                    f"unsupported DaMiao adapter type reported by driver: {resolved_adapter!r}"
+                )
+            return device, candidate_id, profile_name, resolved_adapter
     detail = failures[-1] if failures else "no probe attempted"
+    if adapter_type == "usb2can" or any("USB2CAN" in row for row in failures):
+        recovery = (
+            "已检测到传统 USB2CAN，但电机在经典 CAN 1M 下没有应答。"
+            "如果该电机此前配置为 CAN-FD 1M/5M，USB2CAN 无法与它通信；"
+            "需要临时使用 USB2FDCAN 或达妙工具将 CAN_BR 改回 CAN 1M。"
+        )
+    else:
+        recovery = "请检查 DM USB 适配器与总线接线。"
     raise DmCommunicationError(
         "未找到可初始化的达妙电机。请确认只连接一个电机、已上电，"
-        f"并检查 DM-FDCAN USB 连接。最后一次探测：{detail}"
+        f"{recovery}最后一次探测：{detail}"
     )
 
 
@@ -201,15 +231,18 @@ def commission_damiao_motor(
     target_can_id: int,
     target_master_id: int,
     adapter_serial: str | None = None,
+    adapter_type: str = "auto",
+    serial_port: str | None = None,
+    serial_baud_hz: int = 921_600,
     progress: ProgressCallback | None = None,
     device_factory: DeviceFactory = DmDevice,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> MotorCommissioningResult:
     """Configure and verify the SDK communication baseline for one motor.
 
-    The operation writes ``ESC_ID``, ``MST_ID``, ``CTRL_MODE=MIT`` and
-    ``CAN_BR=1M/5M CAN-FD`` to motor flash.  It never writes the motor zero or
-    issues a non-zero motion command.
+    The operation writes ``ESC_ID``, ``MST_ID``, ``CTRL_MODE=MIT`` and the CAN
+    profile appropriate for the detected adapter to motor flash. It never
+    writes the motor zero or issues a non-zero motion command.
     """
 
     target_can_id = _validate_can_id(target_can_id, "target_can_id")
@@ -217,12 +250,19 @@ def commission_damiao_motor(
     if target_can_id == target_master_id:
         raise ValueError("target_can_id and target_master_id must be different")
 
-    _progress(progress, "probing", "正在探测出厂 1M 与标准 1M/5M 通信")
-    device, source_can_id, source_profile = _probe_motor(
+    adapter_type = DmDevice._normalize_adapter_type(adapter_type)
+    _progress(progress, "probing", "正在识别 USB2CAN / USB2FDCAN 并探测电机")
+    device, source_can_id, source_profile, resolved_adapter = _probe_motor(
         target_can_id=target_can_id,
         adapter_serial=adapter_serial,
+        adapter_type=adapter_type,
+        serial_port=serial_port,
+        serial_baud_hz=serial_baud_hz,
         device_factory=device_factory,
     )
+    target_nominal, target_data, target_can_baud, target_profile = _TARGET_PROFILES[
+        resolved_adapter
+    ]
     initial: dict[int, int]
     try:
         _progress(progress, "reading", "已找到电机，正在读取当前通信参数")
@@ -231,7 +271,7 @@ def commission_damiao_motor(
             RID_MASTER_ID: target_master_id,
             RID_CAN_ID: target_can_id,
             RID_CONTROL_MODE: TARGET_CONTROL_MODE,
-            RID_CAN_BAUD: TARGET_CAN_BAUD,
+            RID_CAN_BAUD: target_can_baud,
         }
         changed = initial != desired
         if changed:
@@ -241,7 +281,11 @@ def commission_damiao_motor(
                 "正在禁用所有控制模式，确保无运动输出",
             )
             _disable_all_modes(device, source_can_id, sleep_fn)
-            _progress(progress, "writing", "正在写入反馈 ID、MIT 模式与 CAN-FD 参数")
+            _progress(
+                progress,
+                "writing",
+                f"正在写入反馈 ID、MIT 模式与 {target_profile} 参数",
+            )
             # ESC_ID is deliberately written last so earlier transactions keep
             # using the known source address.
             for register_id in (
@@ -271,14 +315,17 @@ def commission_damiao_motor(
     finally:
         _close_quietly(device)
 
-    _progress(progress, "restarting", "正在按标准 CAN-FD 参数重新连接")
+    _progress(progress, "restarting", f"正在按 {target_profile} 参数重新连接")
     sleep_fn(1.0)
     verified_device = device_factory()
     try:
         verified_device.open(
-            nom_baud_hz=1_000_000,
-            dat_baud_hz=5_000_000,
+            nom_baud_hz=target_nominal,
+            dat_baud_hz=target_data,
             sn=adapter_serial,
+            adapter_type=resolved_adapter,
+            serial_port=serial_port,
+            serial_baud_hz=serial_baud_hz,
         )
         deadline = time.monotonic() + 3.0
         verified: dict[int, int] | None = None
@@ -292,7 +339,7 @@ def commission_damiao_motor(
                 sleep_fn(0.15)
         if verified is None:
             raise DmCommunicationError(
-                "参数已写入，但无法使用标准 CAN-FD 1M/5M 重新连接；"
+                f"参数已写入，但无法使用 {target_profile} 重新连接；"
                 "请重新上电后重试"
             ) from last_error
         mismatches = {
@@ -323,11 +370,13 @@ def commission_damiao_motor(
     )
     return MotorCommissioningResult(
         source_profile=source_profile,
+        adapter_type=resolved_adapter,
+        target_profile=target_profile,
         source_can_id=source_can_id,
         target_can_id=target_can_id,
         target_master_id=target_master_id,
         control_mode=TARGET_CONTROL_MODE,
-        can_baud_code=TARGET_CAN_BAUD,
+        can_baud_code=target_can_baud,
         changed=changed,
         verified=True,
     )

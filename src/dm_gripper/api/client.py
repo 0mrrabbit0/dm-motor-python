@@ -57,7 +57,7 @@ class Gripper:
     Args:
         can_id: Motor CAN ID (default 0x01)
         mst_id: Motor feedback ID (default 0x11)
-        adapter_sn: USB-CANFD adapter serial number (None = auto-detect)
+        adapter_sn: USB2CAN/USB2FDCAN serial number (None = auto-detect)
         calib_path: Calibration file for this motor/gripper pair. ``None``
             resolves ``DM_GRIPPER_CALIBRATION``, then the source-checkout,
             per-user and system configuration locations. The binary SDK does

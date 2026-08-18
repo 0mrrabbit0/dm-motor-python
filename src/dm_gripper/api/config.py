@@ -20,10 +20,11 @@ class HardwareConfig:
     Driver-specific options are passed only to the selected driver factory.
     ``mechanism=None`` selects the mechanism declared by the device
     calibration; an explicit value acts as a consistency check.
-    The built-in DaMiao driver accepts ``nom_baud_hz``, ``dat_baud_hz`` and
-    ``motor_type``; the built-in Xense driver accepts XenseSensor constructor
-    options except for outputs and inference mode, which the force-control
-    runtime owns.
+    The built-in DaMiao driver accepts ``adapter_type`` (``auto``,
+    ``usb2fdcan`` or ``usb2can``), ``nom_baud_hz``, ``dat_baud_hz``,
+    ``serial_port``, ``serial_baud_hz`` and ``motor_type``. The built-in Xense
+    driver accepts XenseSensor constructor options except for outputs and
+    inference mode, which the force-control runtime owns.
     """
 
     motor_driver: str = "damiao"

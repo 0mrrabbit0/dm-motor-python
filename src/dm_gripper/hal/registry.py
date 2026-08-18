@@ -137,7 +137,14 @@ def _open_damiao(request: MotorDriverRequest) -> MotorSession:
     from dm_gripper.hal.motor.damiao.device import DmDevice
 
     options = dict(request.options)
-    allowed = {"nom_baud_hz", "dat_baud_hz", "motor_type"}
+    allowed = {
+        "adapter_type",
+        "dat_baud_hz",
+        "motor_type",
+        "nom_baud_hz",
+        "serial_baud_hz",
+        "serial_port",
+    }
     unknown = sorted(set(options) - allowed)
     if unknown:
         raise ValueError(f"unsupported DaMiao motor option(s): {', '.join(unknown)}")
@@ -146,8 +153,11 @@ def _open_damiao(request: MotorDriverRequest) -> MotorSession:
     device = DmDevice() if motor_type is None else DmDevice(motor_type=motor_type)
     open_kwargs: dict[str, Any] = {
         "nom_baud_hz": options.pop("nom_baud_hz", 1_000_000),
-        "dat_baud_hz": options.pop("dat_baud_hz", 5_000_000),
+        "adapter_type": options.pop("adapter_type", "auto"),
     }
+    for option in ("dat_baud_hz", "serial_baud_hz", "serial_port"):
+        if option in options:
+            open_kwargs[option] = options.pop(option)
     if request.adapter_serial:
         open_kwargs["sn"] = request.adapter_serial
 

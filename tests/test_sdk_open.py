@@ -1,9 +1,7 @@
-import os
 import time
 import unittest
 from unittest.mock import patch
 
-import dm_gripper.api.client as gripper_sdk
 from dm_gripper.hal.motor.damiao import device as motor_device
 
 
@@ -211,6 +209,21 @@ class DmDeviceOpenTests(unittest.TestCase):
         )
 
         self.assertEqual(value, 3)
+
+    def test_parameter_reply_accepts_feedback_arbitration_id(self):
+        class Head:
+            id = 0x11
+
+        class Frame:
+            head = Head()
+            data = bytes([0x01, 0x00, 0x33, 35, 4, 0, 0, 0])
+
+        device = motor_device.DmDevice()
+        device._on_rx(Frame())
+
+        sequence, reply = device._parameter_replies[(0x33, 0x01, 35)]
+        self.assertEqual(sequence, 1)
+        self.assertEqual(reply.value, 4)
 
 
 if __name__ == "__main__":

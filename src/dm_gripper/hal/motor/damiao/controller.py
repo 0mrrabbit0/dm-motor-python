@@ -997,8 +997,9 @@ class GripperController:
     def _feedback_timeout_detail(self, prefix: str) -> str:
         return (
             f"{prefix} on MST_ID 0x{self._mst_id:X}: no fresh motor feedback; "
-            "check motor 24 V power, CAN H/L/GND and termination, 1M/5M CAN-FD "
-            "settings, the configured MST_ID, and exclusive USB-adapter ownership"
+            "check motor 24 V power, CAN H/L/GND and termination, the adapter-matched "
+            "CAN profile (USB2CAN=CAN 1M, USB2FDCAN=CAN-FD 1M/5M), the configured "
+            "MST_ID, and exclusive adapter ownership"
         )
 
     # ── Helpers ──
