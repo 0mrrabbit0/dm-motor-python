@@ -11,8 +11,8 @@ SDK 与电机标定已经解耦：wheel 和 Debian 包内不包含任何电机�
 | 操作系统 | Ubuntu 22.04 LTS |
 | CPU | x86_64 / amd64 |
 | Python | CPython 3.10 |
-| 适配器 | DM-USB2FDCAN |
-| 电机通信 | CAN-FD：仲裁域 1 Mbps，数据域 5 Mbps |
+| 适配器 | DM-USB2CAN / DM-USB2FDCAN，默认自动识别 |
+| 电机通信 | USB2CAN：经典 CAN 1 Mbps；USB2FDCAN：CAN-FD 1 Mbps / 5 Mbps |
 | 电机参数 | CAN ID `0x01`、反馈 ID `0x11`、MIT 模式 |
 
 ## 交付目录
@@ -136,11 +136,12 @@ xdg-open docs/index.html
 | `get_state()` | 获取位置、力矩、速度、模式、错误码和温度 |
 | `wait_until_reached(timeout=5.0)` | 等待位置轨迹完成 |
 | `calibrate(output_path=None)` | 重新标定并更新外部 JSON |
-| `close()` | 禁用电机并释放 USB-CANFD |
+| `close()` | 禁用电机并释放 DM CAN 适配器 |
 
 ## 安全
 
-- 新电机必须先配置 CAN-FD `1M/5M` 并完成机械标定。
+- 新电机必须由 Studio 按当前适配器配置 CAN 模式并完成机械标定。
+- USB2CAN 映射为 `/dev/ttyACM*`；运行用户必须属于 `dialout` 组。
 - 首次运行时清空夹爪工作区，从较低速度和较小限力开始验证方向。
 - `force_limit` 和 `set_torque` 的单位是电机转矩 Nm，不是夹持力 N。
 - 不要同时运行 DMTool 和 SDK；退出程序时使用 `with Gripper()` 或显式调用 `close()`。

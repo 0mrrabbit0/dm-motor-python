@@ -12,7 +12,7 @@
 | CPU | x86_64 / amd64 |
 | Python | CPython 3.10 |
 | 夹爪 | 齿轮齿条 / 丝杠平行夹爪；当前内置电机驱动为 DM-J4310 |
-| 适配器 | DM-USB2FDCAN，1 Mbps / 5 Mbps CAN-FD |
+| 适配器 | DM-USB2CAN（经典 CAN 1 Mbps）或 DM-USB2FDCAN（1 Mbps / 5 Mbps CAN-FD） |
 | 触觉传感器 | 双千觉光子触觉，XenseSDK 2.1.2 |
 | 已验证 GPU | NVIDIA GeForce RTX 4090 24 GB；其他型号需单独回归 |
 | 最低显存 | 8 GiB |
@@ -121,7 +121,7 @@ nvidia-smi
 ## 硬件连接
 
 1. 断电检查 CAN_H、CAN_L、GND 与终端电阻。
-2. 连接 DM-USB2FDCAN，再给电机上电。
+2. 连接 DM-USB2CAN 或 DM-USB2FDCAN，再给电机上电；USB2CAN 用户需属于 `dialout` 组。
 3. 连接左右千觉传感器。
 4. 确保 DMTool、相机查看器或其他控制进程没有占用同一设备。
 5. 先运行位置示例确认开合方向，再运行触觉示例。
@@ -267,7 +267,7 @@ python3 -c "import dm_gripper; print(dm_gripper.__version__, dm_gripper.__file__
 
 不要使用 `sudo ./install.sh`，也不要用裸 `python3` 运行视触觉示例。需要手工激活时使用 `conda activate dm_xense`；默认直接使用 `./run.sh`。
 
-### 找不到 DM-USB2FDCAN
+### 找不到 DM USB2CAN / USB2FDCAN
 
 检查 USB 线、供电、设备权限和其他占用进程。不要在 DMTool 打开适配器时运行 SDK。
 

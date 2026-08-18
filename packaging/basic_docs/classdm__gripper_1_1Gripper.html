@@ -22,14 +22,14 @@
     <h2 class="section-header" id="public-members">Public Member Functions</h2>
     <table class="member-table">
       <tbody>
-        <tr><td class="member-type"></td><td class="member-name"><a href="#constructor">Gripper</a> (can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True, *, device_id=None, hardware=None)<span class="member-desc">[Blocking] 打开 USB-CANFD、加载标定并创建夹爪控制器。 <a class="more" href="#constructor">More...</a></span></td></tr>
+        <tr><td class="member-type"></td><td class="member-name"><a href="#constructor">Gripper</a> (can_id=0x01, mst_id=0x11, adapter_sn=None, calib_path=None, friction_path=None, auto_enable=True, *, device_id=None, hardware=None)<span class="member-desc">[Blocking] 打开 DM CAN 适配器、加载标定并创建夹爪控制器。 <a class="more" href="#constructor">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#set-position">set_position</a> (percent, force_limit=None, speed=1.0)<span class="member-desc">[Non-blocking] 按百分比移动，或以指定最大力矩执行限力位置控制。 <a class="more" href="#set-position">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#set-torque">set_torque</a> (torque)<span class="member-desc">[Non-blocking] 进入恒力矩模式。 <a class="more" href="#set-torque">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#stop">stop</a> ()<span class="member-desc">[Non-blocking] 停止当前命令并保持当前位置。 <a class="more" href="#stop">More...</a></span></td></tr>
         <tr><td class="member-type">dict</td><td class="member-name"><a href="#get-state">get_state</a> ()<span class="member-desc">[Non-blocking] 获取最近的夹爪状态。 <a class="more" href="#get-state">More...</a></span></td></tr>
         <tr><td class="member-type">bool</td><td class="member-name"><a href="#wait-until-reached">wait_until_reached</a> (timeout=5.0)<span class="member-desc">[Blocking] 等待位置轨迹完成或超时。 <a class="more" href="#wait-until-reached">More...</a></span></td></tr>
         <tr><td class="member-type">None</td><td class="member-name"><a href="#calibrate">calibrate</a> (output_path=None)<span class="member-desc">[Blocking, interactive] 对已配置夹爪重新寻找机械极限并更新标定。 <a class="more" href="#calibrate">More...</a></span></td></tr>
-        <tr><td class="member-type">None</td><td class="member-name"><a href="#close">close</a> ()<span class="member-desc">[Blocking] 禁用电机并关闭 USB-CANFD。 <a class="more" href="#close">More...</a></span></td></tr>
+        <tr><td class="member-type">None</td><td class="member-name"><a href="#close">close</a> ()<span class="member-desc">[Blocking] 禁用电机并关闭 DM CAN 适配器。 <a class="more" href="#close">More...</a></span></td></tr>
       </tbody>
     </table>
 
@@ -42,7 +42,7 @@
     </table>
 
     <h2 class="section-header" id="detailed-description">Detailed Description</h2>
-    <p><code>Gripper</code> 是 SDK 的稳定公开入口。构造函数会枚举 USB VID/PID <code>34b7:6877</code>，在未指定 <code>adapter_sn</code> 时读取第一个适配器的真实序列号，然后以 1 Mbps 仲裁域和 5 Mbps 数据域打开 CAN-FD。</p>
+    <p><code>Gripper</code> 是 SDK 的稳定公开入口。构造函数默认自动识别 USB2FDCAN <code>34b7:6877</code> 或 USB2CAN <code>1a86:55d3</code>；前者使用 CAN-FD 1M/5M，后者使用经典 CAN 1M 与 921600 baud 串口桥。</p>
     <p>机械标定属于每台设备的外部配置，不随包提供。机构类型默认从标定读取；摩擦模型仅在显式传入 <code>friction_path</code> 时加载。</p>
     <div class="notice"><strong>推荐用法</strong>使用 <code>with Gripper() as gripper:</code>，确保正常退出与异常路径都会禁用电机并释放 USB 设备。</div>
     <p>Definition in module <a href="namespaces.html#dm-gripper">dm_gripper</a>.</p>
@@ -57,7 +57,7 @@
         <table class="params-table">
           <tr><td>can_id</td><td>电机 CAN ID，默认 <code>0x01</code>。</td></tr>
           <tr><td>mst_id</td><td>电机反馈 ID，默认 <code>0x11</code>。</td></tr>
-          <tr><td>adapter_sn</td><td>USB-CANFD 序列号。<code>None</code> 表示自动枚举并读取真实序列号。</td></tr>
+          <tr><td>adapter_sn</td><td>USB2CAN/USB2FDCAN 序列号。<code>None</code> 表示自动识别适配器。</td></tr>
           <tr><td>calib_path</td><td>设备标定 JSON 路径；<code>None</code> 使用环境变量或标准配置路径。</td></tr>
           <tr><td>friction_path</td><td>可选摩擦模型路径；<code>None</code> 表示不启用摩擦补偿。</td></tr>
           <tr><td>auto_enable</td><td>初始化完成后是否自动使能，默认 <code>True</code>。</td></tr>
@@ -66,7 +66,7 @@
         </table>
         <div class="parameter-title">Raises</div>
         <table class="params-table">
-          <tr><td>RuntimeError</td><td>未找到 <code>34b7:6877</code>，或无法读取适配器序列号。</td></tr>
+          <tr><td>RuntimeError</td><td>未找到受支持的 DM 适配器，或无法读取适配器序列号/串口。</td></tr>
           <tr><td>FileNotFoundError</td><td>指定的标定文件不存在。</td></tr>
         </table>
         <p>Referenced by <a href="examples.html#position-control">01_position_control.py</a>.</p>
@@ -156,7 +156,7 @@ gripper.set_position(0, force_limit=0.5)</code></pre>
     <article class="memdoc" id="close">
       <table class="memname"><tr><td>close</td><td class="params">()</td></tr></table>
       <div class="memdoc-body">
-        <p>禁用电机并关闭 USB-CANFD 连接。重复调用是安全的。</p>
+        <p>禁用电机并关闭 DM CAN 适配器连接。重复调用是安全的。</p>
         <p><span class="return-label">Returns</span> <code>None</code>。</p>
       </div>
     </article>

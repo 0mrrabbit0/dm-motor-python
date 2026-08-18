@@ -70,7 +70,7 @@ with Gripper(calib_path="/etc/dm-gripper/gripper_calibration.json") as gripper:
     if not gripper.wait_until_reached(timeout=5.0):
         raise TimeoutError("gripper did not reach target")
     print(gripper.get_state())</code></pre></div>
-          <div class="callout warning"><span class="callout-title">机械安全</span>运行前清空夹爪运动路径，确认 CAN_H、CAN_L、GND 与终端电阻正确，并保证 DMTool 或其他进程没有同时占用 USB-CANFD 适配器。</div>
+          <div class="callout warning"><span class="callout-title">机械安全</span>运行前清空夹爪运动路径，确认 CAN_H、CAN_L、GND 与终端电阻正确，并保证 DMTool 或其他进程没有同时占用 USB2CAN/USB2FDCAN 适配器。</div>
         </section>
 
         <section id="force-control">

@@ -14,7 +14,7 @@
 
 - 位置控制、限力位置控制、恒转矩控制与实时状态读取；
 - 齿轮齿条和丝杠两类平行夹爪，机构类型由设备标定选择；
-- 达妙 DM-J4310-2EC 与 DM-USB2FDCAN 驱动；
+- 达妙 DM-J4310-2EC、DM-USB2CAN 与 DM-USB2FDCAN 驱动；
 - 双千觉光子触觉传感器采集、同步、标定、记录与回放；
 - 未知物体宽度下的连续变阻尼导纳控制；
 - 动态目标力、柔顺回退、接触丢失后重新搜索与滑移抑制；
@@ -44,14 +44,14 @@
 | glibc | 2.35；最低兼容基线 2.31 |
 | 夹爪机构 | 齿轮齿条 / 丝杠平行夹爪 |
 | 电机 | DM-J4310-2EC |
-| 适配器 | DM-USB2FDCAN |
-| CAN-FD | 仲裁域 1 Mbps，数据域 5 Mbps |
+| 适配器 | DM-USB2CAN / DM-USB2FDCAN，默认自动识别 |
+| CAN 总线 | USB2CAN：经典 CAN 1 Mbps；USB2FDCAN：仲裁域 1 Mbps、数据域 5 Mbps |
 | 触觉传感器 | 双千觉光子触觉，XenseSDK 2.1.2 |
 | GPU 推理 | ONNX Runtime GPU 1.20.0、CUDA Toolkit 12.9.0、cuDNN 9.14.0.64 |
 | 已验证 GPU | NVIDIA GeForce RTX 4090 24 GB；客户机最低显存 8 GiB |
 | NVIDIA 驱动 | 580.159.03 或更新版本 |
 
-交付包中的 `usb_class` 是 CPython 3.10/Linux x86_64 二进制扩展。Python 3.11/3.12、Windows、ARM64、传统 USB2CAN 和未登记的电机型号不属于当前正式支持范围。
+USB2CAN 使用 Linux CDC ACM 串口 `/dev/ttyACM*` 和 921600 baud；USB2FDCAN 使用交付包中的 `usb_class` CPython 3.10/Linux x86_64 二进制扩展。Python 3.11/3.12、Windows、ARM64 和未登记的电机型号不属于当前正式支持范围。
 
 ## 环境部署
 
@@ -309,8 +309,8 @@ npm run tauri -- build
 
 1. 断电检查电机、机械限位、CAN_H、CAN_L、GND 和终端电阻；
 2. 将电机配置为 CAN ID `0x01`、反馈 ID `0x11` 和 MIT 模式；
-3. 将 CAN-FD 配置为仲裁域 `1 Mbps`、数据域 `5 Mbps`；
-4. 连接 DM-USB2FDCAN，再给电机上电；
+3. 在 Studio 中执行“初始化新电机”：USB2CAN 自动写入经典 CAN `1 Mbps`，USB2FDCAN 自动写入 CAN-FD `1 Mbps / 5 Mbps`；
+4. 连接所选 DM 适配器，再给电机上电；已经配置为 CAN-FD 的电机无法由 USB2CAN 直接恢复，需临时使用 USB2FDCAN 或达妙工具切回经典 CAN；
 5. 连接左右千觉传感器，并关闭会独占 USB 或相机的其他程序；
 6. 在 Studio 中完成机械标定和双触觉标定；
 7. 先验证开合方向和机械限位，再从低目标力开始验证触觉恒力控制。
@@ -321,6 +321,14 @@ npm run tauri -- build
 lsusb
 lsusb -t
 nvidia-smi
+```
+
+USB2CAN 映射为 `/dev/ttyACM*`。当前用户必须属于 `dialout` 组；新增组权限后需要注销并重新登录：
+
+```bash
+sudo usermod -aG dialout "$USER"
+id
+ls -l /dev/ttyACM*
 ```
 
 普通用户无法访问 USB 或视频设备时，应配置正式 udev 规则和用户组权限，不要长期使用 root 运行控制程序。
@@ -374,7 +382,7 @@ npm run build
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-无硬件回归不得打开 USB、Xense 或依赖开发机上的真实标定。真实设备验证应记录设备型号、固件、CAN-FD 参数、标定版本、测试条件和结果。
+无硬件回归不得打开 USB、Xense 或依赖开发机上的真实标定。真实设备验证应记录设备型号、固件、适配器类型、CAN 参数、标定版本、测试条件和结果。
 
 ## 构建发布
 

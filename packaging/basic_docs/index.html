@@ -21,7 +21,7 @@
     <h2>Environment Compatibility</h2>
     <table class="compat-table">
       <thead><tr><th>OS</th><th>Platform</th><th>Python interpreter</th><th>USB adapter</th></tr></thead>
-      <tbody><tr><td>Ubuntu 22.04 LTS</td><td>x86_64 / amd64</td><td>CPython 3.10</td><td>DM-USB2FDCAN, USB 34b7:6877</td></tr></tbody>
+      <tbody><tr><td>Ubuntu 22.04 LTS</td><td>x86_64 / amd64</td><td>CPython 3.10</td><td>DM-USB2CAN 或 DM-USB2FDCAN</td></tr></tbody>
     </table>
 
     <h2>Important Notice</h2>
@@ -40,7 +40,7 @@ python3 -c "import dm_gripper; print(dm_gripper.__version__)"</code></pre>
     <div class="notice"><strong>Expected</strong>版本命令应输出 <code>0.1.4</code>。</div>
 
     <h3>Use the installed Python package</h3>
-    <p>实例化 <a href="classdm__gripper_1_1Gripper.html">Gripper</a> 时会寻找 USB <code>34b7:6877</code>，读取适配器序列号，打开 CAN-FD，并加载指定的外部标定。</p>
+    <p>实例化 <a href="classdm__gripper_1_1Gripper.html">Gripper</a> 时会自动识别 USB2FDCAN <code>34b7:6877</code> 或 USB2CAN <code>1a86:55d3</code>，打开对应 CAN 总线，并加载指定的外部标定。</p>
     <div class="codebox">
       <div class="codebox-head"><span>Python</span><button class="copy-code" type="button">Copy</button></div>
       <pre><code>from dm_gripper import Gripper

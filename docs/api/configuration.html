@@ -14,7 +14,7 @@
     <main class="doc-main" id="content"><article class="article">
       <p class="eyebrow">Deployment guide</p><h1>环境与配置</h1><p class="lead">默认部署使用独立的 <code>dm_xense</code> Conda 环境和 NVIDIA GPU 推理。一条命令安装 Python、CUDA、cuDNN、达妙 SDK、XenseSDK 与全部锁定依赖，避免污染系统 Python。</p>
 
-      <section id="compatibility"><h2>兼容性</h2><table class="compat-table"><thead><tr><th>项目</th><th>支持基线</th><th>说明</th></tr></thead><tbody><tr><td>操作系统</td><td>Ubuntu 22.04 LTS</td><td>已验证基线 22.04.5，glibc 2.35。</td></tr><tr><td>CPU</td><td>x86_64 / amd64</td><td>交付的厂商 USB 扩展仅包含此架构。</td></tr><tr><td>环境管理</td><td>Miniconda / Anaconda</td><td>安装器默认创建或更新 <code>dm_xense</code>。</td></tr><tr><td>Python</td><td>CPython 3.10.12</td><td>wheel ABI 为 <code>cp310</code>；Python 3.11/3.12 不兼容。</td></tr><tr><td>达妙适配器</td><td>DM-USB2FDCAN</td><td>仲裁域 1 Mbps，数据域 5 Mbps。</td></tr><tr><td>机构</td><td>齿轮齿条 / 丝杠平行夹爪</td><td>机构类型与端点映射由每台设备的标定选择。</td></tr><tr><td>电机</td><td>DM-J4310-2EC</td><td>当前内置电机驱动。</td></tr><tr><td>触觉传感器</td><td>双千觉光子触觉</td><td>XenseSDK 2.1.2，左右序列号绑定。</td></tr><tr><td>已验证 GPU</td><td>GeForce RTX 4090 24 GB</td><td>客户机至少 8 GiB 显存；其他 GPU 型号交付前需回归。</td></tr><tr><td>NVIDIA 驱动</td><td>580.159.03 或更新</td><td><code>nvidia-smi</code> 必须正常。</td></tr><tr><td>GPU 推理</td><td>ONNX Runtime GPU 1.20.0</td><td>Conda 内 CUDA Toolkit 12.9.0、cuDNN 9.14；禁止 CPU 降级。</td></tr></tbody></table>
+      <section id="compatibility"><h2>兼容性</h2><table class="compat-table"><thead><tr><th>项目</th><th>支持基线</th><th>说明</th></tr></thead><tbody><tr><td>操作系统</td><td>Ubuntu 22.04 LTS</td><td>已验证基线 22.04.5，glibc 2.35。</td></tr><tr><td>CPU</td><td>x86_64 / amd64</td><td>交付的厂商 USB 扩展仅包含此架构。</td></tr><tr><td>环境管理</td><td>Miniconda / Anaconda</td><td>安装器默认创建或更新 <code>dm_xense</code>。</td></tr><tr><td>Python</td><td>CPython 3.10.12</td><td>wheel ABI 为 <code>cp310</code>；Python 3.11/3.12 不兼容。</td></tr><tr><td>达妙适配器</td><td>DM-USB2CAN / DM-USB2FDCAN</td><td>USB2CAN 使用经典 CAN 1 Mbps 与 921600 baud 串口；USB2FDCAN 使用 1 Mbps / 5 Mbps CAN-FD。</td></tr><tr><td>机构</td><td>齿轮齿条 / 丝杠平行夹爪</td><td>机构类型与端点映射由每台设备的标定选择。</td></tr><tr><td>电机</td><td>DM-J4310-2EC</td><td>当前内置电机驱动。</td></tr><tr><td>触觉传感器</td><td>双千觉光子触觉</td><td>XenseSDK 2.1.2，左右序列号绑定。</td></tr><tr><td>已验证 GPU</td><td>GeForce RTX 4090 24 GB</td><td>客户机至少 8 GiB 显存；其他 GPU 型号交付前需回归。</td></tr><tr><td>NVIDIA 驱动</td><td>580.159.03 或更新</td><td><code>nvidia-smi</code> 必须正常。</td></tr><tr><td>GPU 推理</td><td>ONNX Runtime GPU 1.20.0</td><td>Conda 内 CUDA Toolkit 12.9.0、cuDNN 9.14；禁止 CPU 降级。</td></tr></tbody></table>
         <div class="callout warning"><span class="callout-title">ABI 限制</span>当前产物是 Python 扩展 <code>.so</code>，不是可供 C/C++ 直接链接的稳定 C ABI。ARM64、Windows 或其他 Python 小版本需要单独构建。</div>
       </section>
 
@@ -25,8 +25,7 @@ hardware = HardwareConfig(
     tactile_driver="xense",
     mechanism=MechanismType.RACK_AND_PINION,
     motor_options={
-        "nom_baud_hz": 1_000_000,
-        "dat_baud_hz": 5_000_000,
+        "adapter_type": "auto",
     },
 )
 
@@ -34,7 +33,7 @@ with Gripper(
     calib_path="/etc/dm-gripper/gripper_calibration.json",
     hardware=hardware,
 ) as gripper:
-    gripper.set_position(50)</code></pre></div><p>未知驱动名或当前驱动不支持的选项会在打开硬件前明确报错。更换硬件实现时必须实现 <code>hal/interfaces</code> 中的接口，并在 <code>hal/registry.py</code> 注册驱动，不能让业务层导入厂商 SDK。</p><div class="callout"><span class="callout-title">当前验证范围</span>HAL 已经支持替换驱动，但新的电机、通信适配器或触觉传感器仍需完成自身标定、安全限幅和硬件回归后才能用于正式部署。</div></section>
+    gripper.set_position(50)</code></pre></div><p><code>adapter_type="auto"</code> 优先使用 USB2FDCAN，没有时选择 USB2CAN；也可指定 <code>usb2fdcan</code>、<code>usb2can</code>，以及 USB2CAN 的 <code>serial_port</code> 和 <code>serial_baud_hz</code>。未知驱动名或当前驱动不支持的选项会在打开硬件前明确报错。</p><div class="callout warning"><span class="callout-title">总线模式不能转换</span>USB2CAN 只能访问经典 CAN 1M。已经写成 CAN-FD 1M/5M 的电机必须先通过 USB2FDCAN 或达妙工具切回经典 CAN，之后才能使用 USB2CAN。</div><p>更换硬件实现时必须实现 <code>hal/interfaces</code> 中的接口，并在 <code>hal/registry.py</code> 注册驱动，不能让业务层导入厂商 SDK。</p><div class="callout"><span class="callout-title">当前验证范围</span>HAL 已经支持替换驱动，但新的电机、通信适配器或触觉传感器仍需完成自身标定、安全限幅和硬件回归后才能用于正式部署。</div></section>
 
       <section id="base-runtime"><h2>基础夹爪运行时</h2><p>目标机器永远不使用视触觉时，可以只安装体积较小的 Debian 包：</p><div class="code-block"><div class="code-label">Terminal</div><button class="copy-code" type="button">复制</button><pre><code>sha256sum -c SHA256SUMS
 sudo apt install ./packages/dm-gripper-sdk_0.2.1_amd64.deb
@@ -73,7 +72,7 @@ sha256sum -c SHA256SUMS
 
       <section id="direct-force"><h2>DirectForceControllerConfig</h2><p>这些参数描述同一条连续变阻尼导纳控制律。应用层通常只设置目标力；修改下表参数属于机构级调试，需要重新做硬件回归。</p><table class="field-table"><thead><tr><th>字段</th><th>当前交付值</th><th>作用</th></tr></thead><tbody><tr><td>force_gain_pct_s2_per_n</td><td class="type">400.0</td><td>力误差到闭合加速度的增益。</td></tr><tr><td>free_damping_s_inv</td><td class="type">1.0</td><td>自由空间阻尼，决定快速探索速度建立。</td></tr><tr><td>contact_damping_s_inv</td><td class="type">10.0</td><td>随接触力连续增加的阻尼，兼顾稳定和外力柔顺回退。</td></tr><tr><td>force_rate_damping_per_n</td><td class="type">0.25</td><td>仅在触觉力快速上升时增加制动；受力下降时不阻碍回退。</td></tr><tr><td>max_close_speed_pct_s</td><td class="type">60.0</td><td>连续控制律最大闭合速度。</td></tr><tr><td>max_open_speed_pct_s</td><td class="type">30.0</td><td>连续控制律最大张开/受力回退速度。</td></tr><tr><td>motor_kp / motor_kd</td><td class="type">2.48 / 0.40</td><td>底层 MIT 位置刚度与速度阻尼。</td></tr><tr><td>motor_torque_limit_nm</td><td class="type">0.40</td><td>直接力控固定电机转矩上限。</td></tr><tr><td>slip_target_multiplier</td><td class="type">2.0</td><td>启用防滑时自适应目标力相对调用目标的上限倍率。</td></tr><tr><td>slip_motion_gate_pct_s</td><td class="type">1.0</td><td>过滤夹爪自身运动造成的标记运动假象。</td></tr></tbody></table></section>
 
-      <section id="deployment"><h2>部署检查</h2><ol><li>运行 <code>sha256sum -c SHA256SUMS</code>，所有文件必须为 <code>OK</code>。</li><li>运行 <code>./install.sh</code>，确认每项验证显示 <code>[OK]</code>。</li><li>运行 <code>./run.sh -c "import dm_gripper, xensesdk; print(dm_gripper.__version__, dm_gripper.__file__)"</code>，确认版本为 0.2.1 且路径位于 <code>dm_xense</code>。</li><li>连接 DM-USB2FDCAN 后运行位置示例，检查 0%/100% 方向正确。</li><li>运行触觉标定/监视示例，核对左右序列号和法向轴。</li><li>先用低目标力运行连续恒力示例，再逐步提高到任务所需值。</li><li>生产程序捕获 <code>TactileControlError</code>、<code>KeyboardInterrupt</code>，并在退出路径调用 <code>stop_tactile()</code> 或 <code>close()</code>。</li></ol></section>
+      <section id="deployment"><h2>部署检查</h2><ol><li>运行 <code>sha256sum -c SHA256SUMS</code>，所有文件必须为 <code>OK</code>。</li><li>运行 <code>./install.sh</code>，确认每项验证显示 <code>[OK]</code>。</li><li>运行 <code>./run.sh -c "import dm_gripper, xensesdk; print(dm_gripper.__version__, dm_gripper.__file__)"</code>，确认版本为 0.2.1 且路径位于 <code>dm_xense</code>。</li><li>连接 DM-USB2CAN 或 DM-USB2FDCAN，在 Studio 中完成新电机初始化后运行位置示例，检查 0%/100% 方向正确。</li><li>运行触觉标定/监视示例，核对左右序列号和法向轴。</li><li>先用低目标力运行连续恒力示例，再逐步提高到任务所需值。</li><li>生产程序捕获 <code>TactileControlError</code>、<code>KeyboardInterrupt</code>，并在退出路径调用 <code>stop_tactile()</code> 或 <code>close()</code>。</li></ol></section>
       <footer class="doc-footer">DM Gripper SDK 0.2.1 · Environment and configuration</footer>
     </article></main>
     <aside class="page-toc" aria-label="本页目录"><h2 class="toc-title">环境与配置</h2><a href="#compatibility">兼容性</a><a href="#hardware-hal">HAL 与驱动</a><a href="#base-runtime">基础运行时</a><a href="#tactile-runtime">视触觉运行时</a><a href="#calibration">夹爪标定</a><a href="#tactile-config">触觉配置</a><a href="#direct-force">控制参数</a><a href="#deployment">部署检查</a></aside>

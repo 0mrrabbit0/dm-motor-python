@@ -438,7 +438,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--adapter-sn",
         default=None,
-        help="DM-USB2FDCAN serial number; omit to auto-detect",
+        help="DM-USB2CAN/USB2FDCAN serial number; omit to auto-detect",
     )
     parser.add_argument(
         "--debug-dir",

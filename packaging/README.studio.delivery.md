@@ -17,7 +17,7 @@
 - 左右触觉安装关系、基线与法向响应标定；
 - 未知宽度连续恒力抓取、动态目标力与滑移抑制；
 - 导纳参数预设、覆盖与实时控制诊断；
-- 系统环境、CAN-FD、GPU、触觉链路和配置完整性检查。
+- 系统环境、CAN 适配器、GPU、触觉链路和配置完整性检查。
 
 ## 支持环境
 
@@ -26,13 +26,13 @@
 | 操作系统 | Ubuntu 22.04 LTS x86_64 |
 | Python 运行时 | Conda 内 CPython 3.10.12 |
 | 电机 | DM-J4310-2EC |
-| 适配器 | DM-USB2FDCAN，CAN-FD 1 Mbps / 5 Mbps |
+| 适配器 | DM-USB2CAN（经典 CAN 1 Mbps）或 DM-USB2FDCAN（CAN-FD 1 Mbps / 5 Mbps） |
 | 触觉传感器 | 双千觉光子触觉，XenseSDK 2.1.2 |
 | NVIDIA 驱动 | 580.159.03 或更新版本 |
 | GPU | 至少 8 GiB 显存；已验证 RTX 4090 24 GB |
 | GPU 运行时 | CUDA Toolkit 12.9.0、cuDNN 9.14.0.64、ONNX Runtime GPU 1.20.0 |
 
-传统 USB2CAN、Windows、ARM64、Python 3.11/3.12 和 CPU 触觉推理不属于当前正式交付范围。
+Windows、ARM64、Python 3.11/3.12 和 CPU 触觉推理不属于当前正式交付范围。
 
 ## 交付内容
 
@@ -126,7 +126,7 @@ dm-tactile-studio
 
 ## 首次使用
 
-1. 保持夹爪工作区清空，连接 DM-USB2FDCAN 后再给电机上电；
+1. 保持夹爪工作区清空，连接 DM-USB2CAN 或 DM-USB2FDCAN 后再给电机上电；USB2CAN 用户需属于 `dialout` 组；
 2. 连接左右千觉触觉传感器；
 3. 打开 Studio，在夹爪控制页连接并使能电机；
 4. 在机械标定页选择齿轮齿条或丝杠机构并完成端点标定；

@@ -17,14 +17,14 @@
       <section id="hardware-config"><h2>HardwareConfig</h2><div class="member-head"><div class="member-kind">Frozen dataclass</div><div class="signature">HardwareConfig(motor_driver="damiao", tactile_driver="xense",
                  mechanism=None, motor_options={}, tactile_options={})</div></div>
         <p>为 <code>Gripper</code> 选择机构类型及已注册的电机与触觉驱动。驱动名称会去除首尾空白并转为小写；两个选项映射会被复制，构造后修改原字典不会改变配置。</p>
-        <table class="field-table"><thead><tr><th>字段</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody><tr><td>motor_driver</td><td class="type">str = "damiao"</td><td>HAL 电机驱动注册名称。</td></tr><tr><td>tactile_driver</td><td class="type">str = "xense"</td><td>HAL 触觉驱动注册名称。</td></tr><tr><td>mechanism</td><td class="type">MechanismType | None = None</td><td><code>None</code> 从设备标定读取；也可显式传入 <code>rack_and_pinion</code> 或 <code>lead_screw</code> 作为一致性校验。</td></tr><tr><td>motor_options</td><td class="type">Mapping[str, object]</td><td>只交给所选电机驱动工厂的厂商专属选项。</td></tr><tr><td>tactile_options</td><td class="type">Mapping[str, object]</td><td>只交给所选触觉驱动工厂的厂商专属选项。</td></tr></tbody></table>
+        <table class="field-table"><thead><tr><th>字段</th><th>类型 / 默认值</th><th>说明</th></tr></thead><tbody><tr><td>motor_driver</td><td class="type">str = "damiao"</td><td>HAL 电机驱动注册名称。</td></tr><tr><td>tactile_driver</td><td class="type">str = "xense"</td><td>HAL 触觉驱动注册名称。</td></tr><tr><td>mechanism</td><td class="type">MechanismType | None = None</td><td><code>None</code> 从设备标定读取；也可显式传入 <code>rack_and_pinion</code> 或 <code>lead_screw</code> 作为一致性校验。</td></tr><tr><td>motor_options</td><td class="type">Mapping[str, object]</td><td>达妙驱动支持 <code>adapter_type</code>、CAN 波特率、<code>serial_port</code>、<code>serial_baud_hz</code> 和 <code>motor_type</code>；默认自动识别 USB2CAN/USB2FDCAN。</td></tr><tr><td>tactile_options</td><td class="type">Mapping[str, object]</td><td>只交给所选触觉驱动工厂的厂商专属选项。</td></tr></tbody></table>
         <div class="code-block"><div class="code-label">Python</div><button class="copy-code" type="button">复制</button><pre><code>from dm_gripper import Gripper, HardwareConfig, MechanismType
 
 hardware = HardwareConfig(
     motor_driver="damiao",
     tactile_driver="xense",
     mechanism=MechanismType.LEAD_SCREW,
-    motor_options={"nom_baud_hz": 1_000_000, "dat_baud_hz": 5_000_000},
+    motor_options={"adapter_type": "auto"},
 )
 with Gripper(hardware=hardware) as gripper:
     gripper.set_position(50)</code></pre></div>

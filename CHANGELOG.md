@@ -10,6 +10,7 @@
 - 新增 `MechanismType` 公共枚举；机构默认从每台设备的机械标定读取，`HardwareConfig.mechanism` 可用于显式一致性校验。
 - 新增带机构标识的机械标定和 LuGre 摩擦模型 JSON Schema。
 - 新增 HAL 电机/触觉接口、驱动注册表及双构型回归测试。
+- 新增 DM-USB2CAN 经典 CAN 1M 串口桥驱动，与 DM-USB2FDCAN 自动识别并共用同一套上层控制 API。
 - 新增 `studio-gpu` 独立交付规格：通过一键安装器部署 Tauri 桌面应用、私有 Python sidecar、SDK 与固定 GPU 运行时，不再依赖源码仓库或开发工具链。
 
 ### Changed
