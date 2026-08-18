@@ -10,6 +10,8 @@ from dm_gripper.application import (
     release_diagnostics,
 )
 from dm_gripper.core.control_models import (
+    AdmittanceConfig,
+    DirectForceGraspCommand,
     DirectForceControllerConfig,
     TactileRuntimeConfig,
     TactileSystemConfig,
@@ -30,6 +32,7 @@ from dm_gripper.infrastructure.config.calibration_archive import (
     default_mechanical_calibration_directory,
     default_tactile_calibration_directory,
 )
+from dm_gripper.runtime.composition import open_tactile_service_from_sources
 
 
 def read_commissioning_mechanism(
@@ -46,8 +49,10 @@ def read_commissioning_mechanism(
 
 
 __all__ = [
+    "AdmittanceConfig",
     "DmDevice",
     "DirectForceControllerConfig",
+    "DirectForceGraspCommand",
     "GripperController",
     "MechanicalCalibrationArchive",
     "MechanicalCalibrationRecord",
@@ -64,6 +69,7 @@ __all__ = [
     "commission_damiao_motor",
     "default_mechanical_calibration_directory",
     "default_tactile_calibration_directory",
+    "open_tactile_service_from_sources",
     "read_commissioning_mechanism",
     "release_diagnostics",
 ]

@@ -8,13 +8,17 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
+from dm_gripper import AdmittanceConfig
 
 from apps.tactile_studio.backend.dm_gripper_studio.server import (
+    ForceControlEngine,
     JsonEmitter,
     MotorEngine,
+    StudioServer,
     StudioBackendConfig,
     TactileEngine,
     _vector_image,
@@ -33,6 +37,105 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class TactileStudioProtocolTests(unittest.TestCase):
+    def test_force_control_routes_direct_force_command_to_production_service(self):
+        class Source:
+            def __init__(self, sensor_id):
+                self.sensor_id = sensor_id
+
+        class Service:
+            def __init__(self):
+                self.command = None
+                self.target = None
+                self.admittance = AdmittanceConfig()
+
+            def start_force_grasp(self, command):
+                self.command = command
+
+            def set_force(self, target):
+                self.target = target
+
+            def get_admittance_config(self):
+                return self.admittance
+
+            def configure_admittance(self, config):
+                self.admittance = config
+                return config
+
+        engine = ForceControlEngine(
+            [Source("LEFT"), Source("RIGHT")],
+            JsonEmitter(),
+            SimpleNamespace(),
+            suspend_direct_tactile=lambda: None,
+            restore_direct_tactile=lambda: None,
+            tactile_config_path=lambda: ROOT / "tactile_control.json",
+        )
+        service = Service()
+        engine._service = service
+
+        with patch.object(threading.Thread, "start"):
+            result = engine._execute(
+                "force_grasp",
+                {
+                    "target_force_n": 0.3,
+                    "timeout_s": 12.0,
+                    "slip_control": True,
+                    "tactile_failure_policy": "release",
+                },
+            )
+        engine._execute("force_set_target", {"target_force_n": 0.4})
+        configured = engine._execute(
+            "force_configure_admittance",
+            {"mass": 0.06, "contact_damping": 14.0},
+        )
+
+        self.assertEqual(result, {"started": True, "target_force_n": 0.3})
+        self.assertEqual(service.command.target_force_n, 0.3)
+        self.assertTrue(service.command.adaptive_slip)
+        self.assertEqual(service.target, 0.4)
+        self.assertEqual(configured["mass"], 0.06)
+        self.assertEqual(configured["contact_damping"], 14.0)
+        self.assertEqual(service.admittance.force_gain, 400.0)
+
+    def test_studio_rejects_manual_motor_command_during_force_control(self):
+        config = StudioBackendConfig(
+            history_seconds=12.0,
+            record_directory=None,
+            max_frames=0,
+            paced_source=False,
+            adapter_serial=None,
+            can_id=1,
+            master_id=17,
+            calibration_path=None,
+        )
+        server = StudioServer([], config)
+        server._force._service = SimpleNamespace(
+            get_state=lambda: SimpleNamespace(
+                lifecycle=SimpleNamespace(value="active")
+            )
+        )
+
+        with (
+            patch.object(server._motor, "post") as motor_post,
+            patch.object(server._emitter, "emit") as emit,
+        ):
+            server.dispatch(
+                {
+                    "action": "move_pct",
+                    "arguments": {"value": 50},
+                    "request_id": "manual-1",
+                }
+            )
+
+        motor_post.assert_not_called()
+        emit.assert_called_once_with(
+            "action_result",
+            request_id="manual-1",
+            action="move_pct",
+            ok=False,
+            message="触觉恒力控制正在写入电机；请先停止或释放力控",
+            result=None,
+        )
+
     def test_tactile_calibration_writes_one_complete_active_config(self):
         class Source:
             def __init__(self, sensor_id):

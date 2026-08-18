@@ -10,13 +10,15 @@ from __future__ import annotations
 import base64
 import json
 import math
+import os
 import queue
 import socket
 import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
+from enum import Enum
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -647,6 +649,7 @@ class TactileEngine(threading.Thread):
         samples: int,
     ) -> dict[str, Any]:
         from dm_gripper.runtime.maintenance import (
+            AdmittanceConfig,
             build_tactile_control_config,
             calibrate_sensor_response,
             release_diagnostics,
@@ -741,6 +744,21 @@ class TactileEngine(threading.Thread):
             "双触觉标定完成，完整控制配置已设为当前版本",
             progress=1.0,
             result=result,
+        )
+        self._emitter.emit(
+            "force_control_capability",
+            capability={
+                "available": True,
+                "reason": None,
+                "config_path": str(record.path),
+                "max_force_n": session.runtime.verified_max_force_n,
+                "max_open_speed_pct_s": session.runtime.max_open_speed_pct_s,
+                "admittance": asdict(session.direct_force.admittance_config()),
+                "admittance_profiles": {
+                    profile: asdict(AdmittanceConfig.from_profile(profile))
+                    for profile in ("default", "delicate", "tweezer")
+                },
+            },
         )
         return result
 
@@ -1024,6 +1042,429 @@ class SharedTactileEngine(threading.Thread):
                     session_announced = False
                     self._emitter.emit("tactile_status", state="offline")
         self._emitter.emit("tactile_status", state="offline", updates=updates)
+
+
+class ForceControlEngine(threading.Thread):
+    """Hand Studio-owned hardware to the production tactile grasp service."""
+
+    ACTIONS = {
+        "force_connect",
+        "force_grasp",
+        "force_set_target",
+        "force_configure_admittance",
+        "force_release",
+        "force_stop",
+        "force_disconnect",
+    }
+
+    def __init__(
+        self,
+        sources: Sequence[Any],
+        emitter: JsonEmitter,
+        motor_engine: Any,
+        *,
+        suspend_direct_tactile,
+        restore_direct_tactile,
+        tactile_config_path,
+    ) -> None:
+        super().__init__(name="force-control-engine", daemon=True)
+        self._sources = tuple(sources)
+        self._emitter = emitter
+        self._motor_engine = motor_engine
+        self._suspend_direct_tactile = suspend_direct_tactile
+        self._restore_direct_tactile = restore_direct_tactile
+        self._tactile_config_path = tactile_config_path
+        self._commands: queue.PriorityQueue[
+            tuple[int, int, str, dict[str, Any], str | None]
+        ] = queue.PriorityQueue()
+        self._sequence = 0
+        self._stop_event = threading.Event()
+        self._lock = threading.RLock()
+        self._service: Any = None
+        self._observer: SharedTactileEngine | None = None
+        self._source_outputs: tuple[tuple[Any, ...], ...] = ()
+        self._transitioning = False
+        runtime_directory = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+        self._stream_path = runtime_directory / (
+            f"dm-tactile-studio-force-{os.getuid()}-{os.getpid()}.sock"
+        )
+
+    @property
+    def owns_tactile(self) -> bool:
+        with self._lock:
+            return self._transitioning or self._service is not None
+
+    @property
+    def motor_control_locked(self) -> bool:
+        with self._lock:
+            service = self._service
+            transitioning = self._transitioning
+        if transitioning:
+            return True
+        if service is None:
+            return False
+        state = service.get_state()
+        return str(getattr(state.lifecycle, "value", state.lifecycle)) in {
+            "active",
+            "releasing",
+        }
+
+    def capability(self) -> dict[str, Any]:
+        path = self._tactile_config_path()
+        if len(self._sources) != 2:
+            return {
+                "available": False,
+                "reason": "触觉力控需要 Studio 主动连接两块传感器",
+                "config_path": None if path is None else str(path),
+            }
+        if path is None or not Path(path).is_file():
+            return {
+                "available": False,
+                "reason": "请先在标定中心完成双触觉标定",
+                "config_path": None,
+            }
+        try:
+            from dm_gripper.runtime.maintenance import (
+                AdmittanceConfig,
+                TactileSystemConfig,
+            )
+
+            config = TactileSystemConfig.load(path)
+            config.require_validated()
+        except Exception as exc:
+            return {
+                "available": False,
+                "reason": f"触觉标定文件不可用：{exc}",
+                "config_path": str(path),
+            }
+        selected_ids = tuple(str(source.sensor_id) for source in self._sources)
+        configured_ids = (
+            config.left.serial_number,
+            config.right.serial_number,
+        )
+        if selected_ids != configured_ids:
+            return {
+                "available": False,
+                "reason": (
+                    "当前左右传感器与标定不匹配："
+                    f"已连接 {selected_ids[0]} / {selected_ids[1]}，"
+                    f"标定要求 {configured_ids[0]} / {configured_ids[1]}"
+                ),
+                "config_path": str(path),
+            }
+        return {
+            "available": True,
+            "reason": None,
+            "config_path": str(path),
+            "max_force_n": config.runtime.verified_max_force_n,
+            "max_open_speed_pct_s": config.runtime.max_open_speed_pct_s,
+            "admittance": asdict(config.direct_force.admittance_config()),
+            "admittance_profiles": {
+                profile: asdict(AdmittanceConfig.from_profile(profile))
+                for profile in ("default", "delicate", "tweezer")
+            },
+        }
+
+    def post(
+        self,
+        action: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        request_id: str | None = None,
+        priority: int = 10,
+    ) -> None:
+        self._sequence += 1
+        self._commands.put(
+            (priority, self._sequence, action, arguments or {}, request_id)
+        )
+
+    def request_stop(self) -> None:
+        self._stop_event.set()
+        self.post("force_disconnect", priority=0)
+
+    def emergency_stop(self) -> None:
+        with self._lock:
+            service = self._service
+        if service is not None:
+            try:
+                service.stop("emergency")
+            except Exception:
+                pass
+
+    def set_paused(self, paused: bool) -> bool:
+        with self._lock:
+            observer = self._observer
+        if observer is None:
+            return False
+        observer.set_paused(paused)
+        return True
+
+    def set_visual_mode(self, mode: str | None) -> bool:
+        with self._lock:
+            observer = self._observer
+        if observer is None:
+            return False
+        observer.set_visual_mode(mode)
+        return True
+
+    def _restore_outputs(self) -> None:
+        for source, outputs in zip(
+            self._sources,
+            self._source_outputs,
+            strict=True,
+        ):
+            try:
+                source.set_outputs(outputs)
+            except Exception as exc:
+                self._emitter.log(
+                    "warning",
+                    f"恢复 {source.sensor_id} 输出选择失败：{exc}",
+                )
+        self._source_outputs = ()
+
+    def _connect(self) -> dict[str, Any]:
+        with self._lock:
+            if self._service is not None:
+                return self.capability()
+            if self._transitioning:
+                raise RuntimeError("触觉力控资源正在切换")
+            self._transitioning = True
+        suspended = False
+        try:
+            self._emitter.emit(
+                "force_control_state",
+                state={
+                    "connected": False,
+                    "lifecycle": "connecting",
+                    "active": False,
+                    "direct_force_phase": "idle",
+                },
+            )
+            capability = self.capability()
+            if not capability["available"]:
+                raise RuntimeError(str(capability["reason"]))
+            controller = self._motor_engine._require_controller()
+            self._source_outputs = tuple(
+                tuple(getattr(source, "outputs", ())) for source in self._sources
+            )
+            self._suspend_direct_tactile()
+            suspended = True
+            from dm_gripper.runtime.maintenance import (
+                open_tactile_service_from_sources,
+            )
+
+            service = open_tactile_service_from_sources(
+                controller,
+                self._sources[0],
+                self._sources[1],
+                config_path=str(self._tactile_config_path()),
+                publish_stream=True,
+                stream_path=str(self._stream_path),
+            )
+            observer = SharedTactileEngine(self._stream_path, self._emitter)
+            observer.start()
+            with self._lock:
+                self._service = service
+                self._observer = observer
+            self._emit_admittance_config(service)
+            self._emitter.emit(
+                "force_control_connection",
+                connected=True,
+                config_path=str(self._tactile_config_path()),
+            )
+            self._emitter.log("success", "触觉恒力控制已接管双侧传感器")
+            return capability
+        except Exception:
+            self._restore_outputs()
+            if suspended:
+                self._restore_direct_tactile()
+            raise
+        finally:
+            with self._lock:
+                self._transitioning = False
+
+    def _disconnect(self, *, restore_direct: bool) -> None:
+        with self._lock:
+            observer, self._observer = self._observer, None
+            service, self._service = self._service, None
+        owned_resources = observer is not None or service is not None
+        try:
+            if observer is not None:
+                observer.request_stop()
+                observer.join(timeout=2.0)
+            if service is not None:
+                service.close()
+        finally:
+            if owned_resources:
+                self._restore_outputs()
+                if restore_direct:
+                    self._restore_direct_tactile()
+                self._emitter.emit("force_control_connection", connected=False)
+                self._emitter.log("info", "触觉恒力控制已断开")
+
+    @staticmethod
+    def _state_payload(state: Any) -> dict[str, Any]:
+        payload = asdict(state)
+        for key, value in tuple(payload.items()):
+            if isinstance(value, Enum):
+                payload[key] = value.value
+        return payload
+
+    def _emit_state(self) -> None:
+        with self._lock:
+            service = self._service
+        if service is None:
+            self._emitter.emit(
+                "force_control_state",
+                state={
+                    "connected": False,
+                    "lifecycle": "disabled",
+                    "active": False,
+                    "direct_force_phase": "idle",
+                },
+            )
+            return
+        self._emitter.emit(
+            "force_control_state",
+            state=self._state_payload(service.get_state()),
+        )
+
+    def _wait_for_result(self, service: Any, timeout_s: float) -> None:
+        try:
+            result = service.wait_for_result(timeout_s=timeout_s + 1.0)
+        except Exception as exc:
+            self._emitter.emit(
+                "force_grasp_result",
+                ok=False,
+                result=None,
+                message=str(exc),
+            )
+            return
+        self._emitter.emit(
+            "force_grasp_result",
+            ok=bool(result.success),
+            result=asdict(result),
+            message=result.reason,
+        )
+
+    def _emit_admittance_config(self, service: Any) -> dict[str, float]:
+        payload = asdict(service.get_admittance_config())
+        self._emitter.emit("force_admittance_config", config=payload)
+        return payload
+
+    def _execute(self, action: str, arguments: dict[str, Any]) -> Any:
+        if action == "force_connect":
+            return self._connect()
+        if action == "force_disconnect":
+            self._disconnect(restore_direct=not self._stop_event.is_set())
+            return None
+        if action == "force_grasp":
+            self._connect()
+            with self._lock:
+                service = self._service
+            assert service is not None
+            from dm_gripper.runtime.maintenance import DirectForceGraspCommand
+
+            command = DirectForceGraspCommand(
+                target_force_n=float(arguments["target_force_n"]),
+                timeout_s=float(arguments.get("timeout_s", 15.0)),
+                adaptive_slip=bool(arguments.get("slip_control", False)),
+                tactile_failure_policy=str(
+                    arguments.get("tactile_failure_policy", "release")
+                ),
+            )
+            service.start_force_grasp(command)
+            threading.Thread(
+                target=self._wait_for_result,
+                args=(service, command.timeout_s),
+                name="force-grasp-result",
+                daemon=True,
+            ).start()
+            return {"started": True, "target_force_n": command.target_force_n}
+        if action == "force_set_target":
+            with self._lock:
+                service = self._service
+            if service is None:
+                raise RuntimeError("触觉恒力控制尚未连接")
+            target = float(arguments["target_force_n"])
+            service.set_force(target)
+            return {"target_force_n": target}
+        if action == "force_configure_admittance":
+            self._connect()
+            with self._lock:
+                service = self._service
+            assert service is not None
+            from dm_gripper.runtime.maintenance import AdmittanceConfig
+
+            current = asdict(service.get_admittance_config())
+            supported = set(current)
+            unknown = set(arguments) - supported
+            if unknown:
+                raise ValueError(
+                    "不支持的导纳参数：" + ", ".join(sorted(unknown))
+                )
+            values = {
+                name: float(arguments.get(name, value))
+                for name, value in current.items()
+            }
+            service.configure_admittance(AdmittanceConfig(**values))
+            return self._emit_admittance_config(service)
+        if action == "force_release":
+            with self._lock:
+                service = self._service
+            if service is None:
+                raise RuntimeError("触觉恒力控制尚未连接")
+            service.release(
+                float(arguments.get("open_to_pct", 100.0)),
+                float(arguments.get("max_open_speed_pct_s", 30.0)),
+            )
+            return None
+        if action == "force_stop":
+            with self._lock:
+                service = self._service
+            if service is not None:
+                service.stop("operator_stop")
+            return None
+        raise ValueError(f"未知触觉力控操作：{action}")
+
+    def run(self) -> None:
+        next_state_s = 0.0
+        self._emit_state()
+        try:
+            while not self._stop_event.is_set() or not self._commands.empty():
+                now_s = time.monotonic()
+                if now_s >= next_state_s:
+                    self._emit_state()
+                    next_state_s = now_s + 0.05
+                try:
+                    _, _, action, arguments, request_id = self._commands.get(
+                        timeout=0.02
+                    )
+                except queue.Empty:
+                    continue
+                try:
+                    result = self._execute(action, arguments)
+                except Exception as exc:
+                    self._emitter.emit(
+                        "action_result",
+                        request_id=request_id,
+                        action=action,
+                        ok=False,
+                        message=str(exc),
+                        result=None,
+                    )
+                    self._emitter.log("error", f"{action}：{exc}")
+                else:
+                    self._emitter.emit(
+                        "action_result",
+                        request_id=request_id,
+                        action=action,
+                        ok=True,
+                        message="操作完成",
+                        result=result,
+                    )
+        finally:
+            self._disconnect(restore_direct=False)
 
 
 class MotorEngine(threading.Thread):
@@ -1492,13 +1933,70 @@ class StudioServer:
     ) -> None:
         self._config = config
         self._emitter = JsonEmitter()
+        self._sources = tuple(sources)
+        self._tactile_lock = threading.RLock()
         self._tactile = (
             SharedTactileEngine(shared_stream_path, self._emitter)
             if shared_stream_path is not None
-            else TactileEngine(sources, config, self._emitter)
+            else TactileEngine(self._sources, config, self._emitter)
         )
         self._motor = MotorEngine(config, self._emitter)
         self._stopping = threading.Event()
+        self._force = ForceControlEngine(
+            self._sources,
+            self._emitter,
+            self._motor,
+            suspend_direct_tactile=self._suspend_direct_tactile,
+            restore_direct_tactile=self._restore_direct_tactile,
+            tactile_config_path=self._current_tactile_config_path,
+        )
+
+    def _current_tactile_engine(self) -> TactileEngine | SharedTactileEngine:
+        with self._tactile_lock:
+            return self._tactile
+
+    def _current_tactile_config_path(self) -> Path | None:
+        engine = self._current_tactile_engine()
+        if isinstance(engine, TactileEngine):
+            return engine._active_tactile_config_path
+        return self._config.tactile_config_path
+
+    def _suspend_direct_tactile(self) -> None:
+        engine = self._current_tactile_engine()
+        if not isinstance(engine, TactileEngine):
+            raise RuntimeError("触觉力控需要 Studio 主动连接两块传感器")
+        engine.request_stop()
+        engine.join(timeout=6.0)
+        if engine.is_alive():
+            raise RuntimeError("等待触觉采集释放传感器超时")
+
+    def _restore_direct_tactile(self) -> None:
+        if self._stopping.is_set():
+            return
+        config = replace(
+            self._config,
+            tactile_config_path=self._current_tactile_config_path(),
+            record_directory=None,
+        )
+        engine = TactileEngine(self._sources, config, self._emitter)
+        with self._tactile_lock:
+            self._tactile = engine
+        engine.start()
+
+    def _reject_action(
+        self,
+        action: str,
+        request_id: str | None,
+        message: str,
+    ) -> None:
+        self._emitter.emit(
+            "action_result",
+            request_id=request_id,
+            action=action,
+            ok=False,
+            message=message,
+            result=None,
+        )
 
     def dispatch(self, command: dict[str, Any]) -> None:
         action = str(command.get("action", ""))
@@ -1509,13 +2007,26 @@ class StudioServer:
         if action == "shutdown":
             self._stopping.set()
             return
+        if action in ForceControlEngine.ACTIONS:
+            self._force.post(action, arguments, request_id=request_id)
+            return
         if action == "pause_tactile":
-            self._tactile.set_paused(bool(arguments.get("paused", True)))
+            paused = bool(arguments.get("paused", True))
+            if not self._force.set_paused(paused):
+                self._current_tactile_engine().set_paused(paused)
             return
         if action == "set_visual_mode":
-            self._tactile.set_visual_mode(arguments.get("mode"))
+            if not self._force.set_visual_mode(arguments.get("mode")):
+                self._current_tactile_engine().set_visual_mode(arguments.get("mode"))
             return
         if action == "record_start":
+            if self._force.owns_tactile:
+                self._reject_action(
+                    action,
+                    request_id,
+                    "恒力控制期间不能切换原始帧记录；先断开触觉力控",
+                )
+                return
             raw_directory = arguments.get("directory")
             directory = (
                 Path(raw_directory).expanduser()
@@ -1523,19 +2034,21 @@ class StudioServer:
                 else Path("diag_data/tactile_recordings")
                 / f"{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1_000_000_000:09d}"
             )
-            self._tactile.start_recording(directory)
+            self._current_tactile_engine().start_recording(directory)
             return
         if action == "record_stop":
-            self._tactile.stop_recording()
+            self._current_tactile_engine().stop_recording()
             return
         if action in {"calibrate_tactile", "capture_tactile_calibration"}:
-            if not isinstance(self._tactile, TactileEngine):
+            tactile = self._current_tactile_engine()
+            if self._force.owns_tactile or not isinstance(tactile, TactileEngine):
                 raise RuntimeError("触觉标定需要 Studio 主动连接两块 Xense 设备")
-            self._tactile.post_calibration(action, arguments, request_id)
+            tactile.post_calibration(action, arguments, request_id)
             return
         if action == "abort_tactile_calibration":
-            if isinstance(self._tactile, TactileEngine):
-                self._tactile.abort_calibration()
+            tactile = self._current_tactile_engine()
+            if isinstance(tactile, TactileEngine):
+                tactile.abort_calibration()
             return
         if action == "calibration_orientation":
             self._motor.provide_calibration_orientation(
@@ -1543,7 +2056,15 @@ class StudioServer:
             )
             return
         if action == "emergency":
+            self._force.emergency_stop()
             self._motor.emergency_stop(request_id)
+            return
+        if self._force.motor_control_locked:
+            self._reject_action(
+                action,
+                request_id,
+                "触觉恒力控制正在写入电机；请先停止或释放力控",
+            )
             return
         if action == "stop":
             self._motor._abort_action.set()
@@ -1552,7 +2073,9 @@ class StudioServer:
     def run(self) -> int:
         motor_runtime = _motor_runtime_info()
         self._motor.start()
-        self._tactile.start()
+        self._current_tactile_engine().start()
+        self._force.start()
+        tactile = self._current_tactile_engine()
         self._emitter.emit(
             "backend_ready",
             protocol=1,
@@ -1568,23 +2091,23 @@ class StudioServer:
                 "calibration_directory": str(self._motor._calibration_directory),
                 "calibration_record": self._motor.calibration_record(),
                 "tactile_config_path": (
-                    str(self._tactile._active_tactile_config_path)
-                    if isinstance(self._tactile, TactileEngine)
-                    and self._tactile._active_tactile_config_path is not None
+                    str(tactile._active_tactile_config_path)
+                    if isinstance(tactile, TactileEngine)
+                    and tactile._active_tactile_config_path is not None
                     else None
                     if self._config.tactile_config_path is None
                     else str(self._config.tactile_config_path)
                 ),
                 "tactile_calibration_directory": (
-                    str(self._tactile._tactile_calibration_directory)
-                    if isinstance(self._tactile, TactileEngine)
+                    str(tactile._tactile_calibration_directory)
+                    if isinstance(tactile, TactileEngine)
                     else None
                     if self._config.tactile_calibration_directory is None
                     else str(self._config.tactile_calibration_directory)
                 ),
                 "tactile_calibration_record": (
-                    self._tactile.tactile_calibration_record()
-                    if isinstance(self._tactile, TactileEngine)
+                    tactile.tactile_calibration_record()
+                    if isinstance(tactile, TactileEngine)
                     else _describe_tactile_config_record(
                         self._config.tactile_config_path,
                         self._config.tactile_calibration_directory,
@@ -1596,8 +2119,9 @@ class StudioServer:
                     else str(self._config.friction_path)
                 ),
                 "tactile_source": (
-                    "shared" if isinstance(self._tactile, SharedTactileEngine) else "direct"
+                    "shared" if isinstance(tactile, SharedTactileEngine) else "direct"
                 ),
+                "force_control": self._force.capability(),
                 "motor_runtime": motor_runtime,
             },
         )
@@ -1627,9 +2151,13 @@ class StudioServer:
                 if self._stopping.is_set():
                     break
         finally:
-            self._tactile.request_stop()
+            self._stopping.set()
+            self._force.request_stop()
+            self._force.join(timeout=6.0)
+            tactile = self._current_tactile_engine()
+            tactile.request_stop()
             self._motor.request_stop()
-            self._tactile.join(timeout=3.0)
+            tactile.join(timeout=3.0)
             self._motor.join(timeout=3.0)
             self._emitter.emit("backend_stopped")
         return 0

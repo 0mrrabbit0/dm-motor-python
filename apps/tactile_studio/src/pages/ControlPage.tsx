@@ -7,6 +7,7 @@ import {
   GearSix,
   HandGrabbing,
   Lightning,
+  ShieldCheck,
   SlidersHorizontal,
   Stop,
   WarningCircle,
@@ -52,6 +53,7 @@ const stateLabels: Record<string, string> = {
 export function ControlPage() {
   const {
     backendOnline,
+    forceControl,
     motor,
     motorCommissioning,
     motorConnected,
@@ -83,6 +85,7 @@ export function ControlPage() {
     ? motor.target_angle - motor.angle_rad
     : null;
   const motorHealthy = motor.error == null || motor.error === 0 || motor.error === 1;
+  const forceControlLocked = forceControl.lifecycle === "active" || forceControl.lifecycle === "releasing";
 
   const move = () => void sendCommand(`move_${unit}`, { value: target, duration });
   const applyParameters = () => void sendCommand("apply_parameters", parameters);
@@ -127,20 +130,27 @@ export function ControlPage() {
     <motion.section className="workspace control-page" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
       <div className="workspace-heading">
         <div className="workspace-actions">
-          <Button disabled={Boolean(motorRuntimeError)} intent={motorConnected ? "quiet" : "primary"} icon={<Lightning weight="fill" />} onClick={() => void sendCommand(motorConnected ? "disconnect" : "connect")}>
+          <Button disabled={Boolean(motorRuntimeError) || forceControlLocked} intent={motorConnected ? "quiet" : "primary"} icon={<Lightning weight="fill" />} onClick={() => void sendCommand(motorConnected ? "disconnect" : "connect")}>
             {motorRuntimeError ? "电机环境不兼容" : motorConnected ? "断开夹爪" : "连接并使能"}
           </Button>
           <Button intent="danger" icon={<Stop weight="fill" />} onClick={() => void sendCommand("emergency")}>立即停机</Button>
           <Button
             intent="quiet"
             icon={<GearSix weight="fill" />}
-            disabled={!backendOnline || Boolean(motorRuntimeError) || motorCommissioning.running}
+            disabled={!backendOnline || Boolean(motorRuntimeError) || motorCommissioning.running || forceControlLocked}
             onClick={openCommissioning}
           >
             初始化新电机
           </Button>
         </div>
       </div>
+
+      {forceControlLocked && (
+        <div className="control-force-lock">
+          <ShieldCheck size={18} weight="duotone" />
+          <span><strong>触觉力控已接管电机</strong><small>请在“触觉力控”页停止或释放后，再执行位置与扭矩命令。</small></span>
+        </div>
+      )}
 
       <Modal
         open={commissionOpen}
@@ -250,9 +260,9 @@ export function ControlPage() {
                 <Field label="运动时间" type="number" min="0.05" step="0.05" value={duration} suffix="s" onChange={(event) => setDuration(Number(event.target.value))} />
               </div>
               <div className="button-row">
-                <Button intent="quiet" icon={<ArrowLineDown />} disabled={!motorConnected} onClick={() => void sendCommand("close")}>完全闭合</Button>
-                <Button intent="primary" icon={<ArrowLineUp />} disabled={!motorConnected} onClick={move}>移动到目标</Button>
-                <Button intent="quiet" icon={<ArrowLineUp />} disabled={!motorConnected} onClick={() => void sendCommand("open")}>完全打开</Button>
+                <Button intent="quiet" icon={<ArrowLineDown />} disabled={!motorConnected || forceControlLocked} onClick={() => void sendCommand("close")}>完全闭合</Button>
+                <Button intent="primary" icon={<ArrowLineUp />} disabled={!motorConnected || forceControlLocked} onClick={move}>移动到目标</Button>
+                <Button intent="quiet" icon={<ArrowLineUp />} disabled={!motorConnected || forceControlLocked} onClick={() => void sendCommand("open")}>完全打开</Button>
               </div>
             </div>
 
@@ -260,18 +270,18 @@ export function ControlPage() {
               <div>
                 <div className="section-title"><div><span className="eyebrow">TORQUE</span><h2>恒定扭矩</h2></div></div>
                 <Range label="电机扭矩" value={torque} min={-2} max={2} step={0.05} suffix="Nm" onValueChange={setTorque} />
-                <Button intent="quiet" disabled={!motorConnected} onClick={() => void sendCommand("torque", { value: torque })}>施加扭矩</Button>
+                <Button intent="quiet" disabled={!motorConnected || forceControlLocked} onClick={() => void sendCommand("torque", { value: torque })}>施加扭矩</Button>
               </div>
               <div>
                 <div className="section-title"><div><span className="eyebrow">EFFORT LIMIT</span><h2>接触闭合</h2></div></div>
                 <Range label="目标开度" value={limitedOpening} min={0} max={100} step={1} suffix="%" onValueChange={setLimitedOpening} />
                 <Range label="扭矩上限" value={forceLimit} min={0.05} max={2} step={0.05} suffix="Nm" onValueChange={setForceLimit} />
-                <Button intent="quiet" disabled={!motorConnected} onClick={() => void sendCommand("force_limited_position", { opening: limitedOpening, force_limit: forceLimit })}>力限位闭合</Button>
+                <Button intent="quiet" disabled={!motorConnected || forceControlLocked} onClick={() => void sendCommand("force_limited_position", { opening: limitedOpening, force_limit: forceLimit })}>力限位闭合</Button>
               </div>
             </div>
             <div className="hold-row">
-              <Button intent="quiet" icon={<Stop />} disabled={!motorConnected} onClick={() => void sendCommand("stop")}>保持当前位置</Button>
-              <Button intent="ghost" disabled={!motorConnected} onClick={() => void sendCommand(motor.enabled ? "disable" : "enable")}>{motor.enabled ? "解除使能" : "重新使能"}</Button>
+              <Button intent="quiet" icon={<Stop />} disabled={!motorConnected || forceControlLocked} onClick={() => void sendCommand("stop")}>保持当前位置</Button>
+              <Button intent="ghost" disabled={!motorConnected || forceControlLocked} onClick={() => void sendCommand(motor.enabled ? "disable" : "enable")}>{motor.enabled ? "解除使能" : "重新使能"}</Button>
             </div>
         </div>
 
@@ -309,7 +319,7 @@ export function ControlPage() {
             ))}
             {!Object.keys(parameters).length && <p className="empty-copy">连接夹爪后载入实时参数。</p>}
           </div>
-          <Button intent="quiet" icon={<SlidersHorizontal />} disabled={!motorConnected || !Object.keys(parameters).length} onClick={applyParameters}>应用参数</Button>
+          <Button intent="quiet" icon={<SlidersHorizontal />} disabled={!motorConnected || forceControlLocked || !Object.keys(parameters).length} onClick={applyParameters}>应用参数</Button>
         </div>
 
         <div className="motor-trends panel">

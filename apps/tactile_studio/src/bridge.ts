@@ -147,7 +147,37 @@ const demoImage = (side: number, mode: VisualMode, phase: number): string => {
 
 export const startBrowserPreview = (handler: (event: BackendEvent) => void) => {
   let frame = 0;
-  handler({ type: "backend_ready", time: Date.now() / 1000 });
+  handler({
+    type: "backend_ready",
+    time: Date.now() / 1000,
+    config: {
+      tactile_source: "direct",
+      tactile_config_path: "/preview/calibrations/tactile-active.json",
+      force_control: {
+        available: true,
+        reason: null,
+        config_path: "/preview/calibrations/tactile-active.json",
+        max_force_n: 0.8,
+        max_open_speed_pct_s: 30,
+        admittance: {
+          mass: 0.05,
+          force_gain: 400,
+          free_damping: 1,
+          contact_damping: 10,
+          force_rate_damping: 0.25,
+          force_rate_filter_time: 0.04,
+          max_close_speed: 60,
+          max_open_speed: 30,
+        },
+        admittance_profiles: {
+          default: { mass: 0.05, force_gain: 400, free_damping: 1, contact_damping: 10, force_rate_damping: 0.25, force_rate_filter_time: 0.04, max_close_speed: 60, max_open_speed: 30 },
+          delicate: { mass: 0.06, force_gain: 250, free_damping: 1.5, contact_damping: 14, force_rate_damping: 0.35, force_rate_filter_time: 0.05, max_close_speed: 35, max_open_speed: 20 },
+          tweezer: { mass: 0.05, force_gain: 320, free_damping: 1, contact_damping: 14, force_rate_damping: 0.4, force_rate_filter_time: 0.04, max_close_speed: 50, max_open_speed: 25 },
+        },
+      },
+      motor_runtime: { available: true, python: "browser-preview", python_version: "3.10" },
+    },
+  });
   handler({
     type: "tactile_status",
     time: Date.now() / 1000,
@@ -217,6 +247,45 @@ export const startBrowserPreview = (handler: (event: BackendEvent) => void) => {
           move_duration: 1,
           tau_safety: 3,
         },
+      },
+    });
+    const force = 0.3 + Math.sin(phase * 0.85) * 0.018;
+    const leftForce = force + Math.sin(phase * 0.55) * 0.012;
+    const rightForce = force - Math.sin(phase * 0.55) * 0.012;
+    handler({
+      type: "force_control_state",
+      time,
+      state: {
+        connected: true,
+        lifecycle: "active",
+        active: true,
+        target_force_n: 0.3,
+        adaptive_force_n: 0.3,
+        actual_opening_pct: 54.7 + Math.sin(phase * 0.35) * 0.5,
+        actual_opening_mm: 38.3,
+        close_speed_pct_s: Math.cos(phase * 0.35) * 0.18,
+        control_force_n: force,
+        left_force_n: leftForce,
+        right_force_n: rightForce,
+        left_contact_confidence: 0.97,
+        right_contact_confidence: 0.96,
+        left_contact: true,
+        right_contact: true,
+        force_error_n: 0.3 - force,
+        slip_probability: 0.08 + Math.max(0, Math.sin(phase * 0.4)) * 0.05,
+        tactile_age_ms: 4.1,
+        pair_delta_ms: 1.2,
+        constraint_active: false,
+        force_reached: true,
+        direct_force_phase: "continuous_admittance",
+        torque_command_nm: 0.12,
+        motor_torque_limit_nm: 0.4,
+        actual_motor_torque_nm: 0.11,
+        contact_cycle: 1,
+        control_kind: "continuous_admittance",
+        active_limit: null,
+        terminal_reason: null,
+        fault: null,
       },
     });
     frame += 1;

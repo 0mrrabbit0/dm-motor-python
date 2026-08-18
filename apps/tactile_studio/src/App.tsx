@@ -1,4 +1,5 @@
 import {
+  ArrowsIn,
   ArrowsClockwise,
   Bug,
   CaretRight,
@@ -34,6 +35,7 @@ import { Button, Field, IconButton, Modal, StatusDot, Toggle, cx } from "./compo
 import { CalibrationPage } from "./pages/CalibrationPage";
 import { ControlPage } from "./pages/ControlPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
+import { ForceControlPage } from "./pages/ForceControlPage";
 import { MonitorPage } from "./pages/MonitorPage";
 import { useStudioStore } from "./store";
 import type { SourceOptions, Workspace, XenseDevice } from "./types";
@@ -46,6 +48,7 @@ const workspaces: Array<{
 }> = [
   { id: "monitor", label: "触觉场", caption: "双侧实时感知", icon: Pulse },
   { id: "control", label: "夹爪控制", caption: "位置与力控制", icon: HandGrabbing },
+  { id: "force", label: "触觉力控", caption: "连续恒力与防滑", icon: ArrowsIn },
   { id: "calibration", label: "标定中心", caption: "机械与双触觉", icon: Wrench },
   { id: "diagnostics", label: "系统诊断", caption: "链路与事件", icon: Bug },
 ];
@@ -327,7 +330,15 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [capture, paused]);
 
-  const ActivePage = workspace === "monitor" ? MonitorPage : workspace === "control" ? ControlPage : workspace === "calibration" ? CalibrationPage : DiagnosticsPage;
+  const ActivePage = workspace === "monitor"
+    ? MonitorPage
+    : workspace === "control"
+      ? ControlPage
+      : workspace === "force"
+        ? ForceControlPage
+        : workspace === "calibration"
+          ? CalibrationPage
+          : DiagnosticsPage;
   return (
     <div id="app-shell" className="app-shell">
       <div className="titlebar" data-tauri-drag-region>

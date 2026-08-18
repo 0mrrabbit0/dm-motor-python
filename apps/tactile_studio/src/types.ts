@@ -1,4 +1,4 @@
-export type Workspace = "monitor" | "control" | "calibration" | "diagnostics";
+export type Workspace = "monitor" | "control" | "force" | "calibration" | "diagnostics";
 export type VisualMode = "rectify" | "depth" | "force" | "vectors";
 export type MechanismType = "rack_and_pinion" | "lead_screw";
 
@@ -78,6 +78,60 @@ export interface TactileCalibrationState {
   running: boolean;
   progress: number | null;
   result: Record<string, unknown> | null;
+}
+
+export interface ForceControlCapability {
+  available: boolean;
+  reason: string | null;
+  config_path: string | null;
+  max_force_n?: number;
+  max_open_speed_pct_s?: number;
+  admittance?: AdmittanceConfig;
+  admittance_profiles?: Record<string, AdmittanceConfig>;
+}
+
+export interface AdmittanceConfig {
+  mass: number;
+  force_gain: number;
+  free_damping: number;
+  contact_damping: number;
+  force_rate_damping: number;
+  force_rate_filter_time: number;
+  max_close_speed: number;
+  max_open_speed: number;
+}
+
+export interface ForceControlState {
+  connected: boolean;
+  lifecycle: "disabled" | "active" | "releasing" | "fault" | string;
+  active: boolean;
+  target_force_n: number | null;
+  adaptive_force_n: number | null;
+  actual_opening_pct: number | null;
+  actual_opening_mm: number | null;
+  close_speed_pct_s: number;
+  control_force_n: number;
+  left_force_n: number;
+  right_force_n: number;
+  left_contact_confidence: number;
+  right_contact_confidence: number;
+  left_contact: boolean;
+  right_contact: boolean;
+  force_error_n: number | null;
+  slip_probability: number;
+  tactile_age_ms: number | null;
+  pair_delta_ms: number | null;
+  constraint_active: boolean;
+  force_reached: boolean;
+  direct_force_phase: string;
+  torque_command_nm: number;
+  motor_torque_limit_nm: number;
+  actual_motor_torque_nm: number;
+  contact_cycle: number;
+  control_kind: string;
+  active_limit: string | null;
+  terminal_reason: string | null;
+  fault: string | null;
 }
 
 export interface LogEntry {
