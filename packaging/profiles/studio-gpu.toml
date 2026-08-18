@@ -1,0 +1,16 @@
+id = "studio-gpu"
+product = "dm-tactile-studio"
+delivery_prefix = "dm-tactile-studio"
+requires_tactile = true
+requires_gpu = true
+required_calibrations = ["mechanical", "tactile"]
+features = [
+    "desktop-application",
+    "mechanical-calibration",
+    "tactile-calibration",
+    "position-control",
+    "tactile-monitoring",
+    "tactile-force-control",
+    "slip-control",
+    "system-diagnostics",
+]

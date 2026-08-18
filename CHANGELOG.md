@@ -10,6 +10,7 @@
 - 新增 `MechanismType` 公共枚举；机构默认从每台设备的机械标定读取，`HardwareConfig.mechanism` 可用于显式一致性校验。
 - 新增带机构标识的机械标定和 LuGre 摩擦模型 JSON Schema。
 - 新增 HAL 电机/触觉接口、驱动注册表及双构型回归测试。
+- 新增 `studio-gpu` 独立交付规格：通过一键安装器部署 Tauri 桌面应用、私有 Python sidecar、SDK 与固定 GPU 运行时，不再依赖源码仓库或开发工具链。
 
 ### Changed
 
@@ -36,6 +37,7 @@
 - 修复 Studio 桌面启动未向后端传递丝杠机构和摩擦模型参数的问题。
 - 修复交付示例默认依赖已不再随包提供的机械标定文件的问题。
 - 修复触觉交付 profile 会复制构建机传感器序列号和标定偏置的问题；交付目录现在只包含未验证模板。
+- 修复触觉安装器引用不存在的 Conda 激活脚本目录，统一使用交付包中的 `runtime/activate.sh` 与 `runtime/deactivate.sh`。
 
 ## Release history
 

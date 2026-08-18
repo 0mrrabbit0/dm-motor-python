@@ -25,16 +25,35 @@ struct BackendRuntime {
 #[derive(Default)]
 struct BackendState(Mutex<BackendRuntime>);
 
-fn repository_root() -> PathBuf {
+fn application_root() -> PathBuf {
+    if let Some(configured) = env::var_os("DM_TACTILE_STUDIO_ROOT") {
+        let root = PathBuf::from(configured);
+        return root.canonicalize().unwrap_or(root);
+    }
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
         .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.."))
 }
 
+fn backend_script(root: &Path) -> Result<PathBuf, String> {
+    let script = root.join("apps/tactile_studio/launch.py");
+    if script.is_file() {
+        Ok(script)
+    } else {
+        Err(format!(
+            "Studio 后端不存在：{}。请重新运行交付包 install.sh。",
+            script.display()
+        ))
+    }
+}
+
 fn append_python_path(command: &mut Command, root: &Path) {
+    let mut paths = vec![root.to_path_buf()];
     let source = root.join("src");
-    let mut paths = vec![source];
+    if source.is_dir() {
+        paths.push(source);
+    }
     if let Some(existing) = env::var_os("PYTHONPATH") {
         paths.extend(env::split_paths(&existing));
     }
@@ -83,8 +102,8 @@ fn spawn_backend(
         let _ = previous.child.wait();
     }
 
-    let root = repository_root();
-    let script = root.join("apps/tactile_studio/launch.py");
+    let root = application_root();
+    let script = backend_script(&root)?;
     let python = env::var("DM_TACTILE_STUDIO_PYTHON").unwrap_or_else(|_| "python3".into());
     let configured = if guard.initial_options_consumed {
         Vec::new()
@@ -148,8 +167,8 @@ fn send_backend(state: State<'_, BackendState>, command: Value) -> Result<(), St
 
 #[tauri::command]
 fn scan_tactile_sensors() -> Result<Value, String> {
-    let root = repository_root();
-    let script = root.join("apps/tactile_studio/launch.py");
+    let root = application_root();
+    let script = backend_script(&root)?;
     let python = env::var("DM_TACTILE_STUDIO_PYTHON").unwrap_or_else(|_| "python3".into());
     let mut command = Command::new(&python);
     command
@@ -226,8 +245,10 @@ fn save_snapshot(data_url: String) -> Result<String, String> {
     let bytes = BASE64_STANDARD
         .decode(encoded)
         .map_err(|error| error.to_string())?;
-    let root = repository_root();
-    let directory = root.join("diag_data/tactile_screenshots");
+    let directory = env::var_os("DM_TACTILE_STUDIO_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| application_root().join("diag_data"))
+        .join("tactile_screenshots");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let epoch_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)

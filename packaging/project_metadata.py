@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 try:
     import tomllib
@@ -22,6 +23,15 @@ def version() -> str:
     if match is None:
         raise RuntimeError("dm_gripper._version.__version__ was not found")
     return match.group(1)
+
+
+def studio_version() -> str:
+    data = json.loads(
+        (ROOT / "apps/tactile_studio/src-tauri/tauri.conf.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    return str(data["version"])
 
 
 def project() -> dict:

@@ -320,6 +320,41 @@ assert GripperController is not None
         self.assertIn("requires_tactile = true", tactile_profile)
         self.assertIn("requires_gpu = true", tactile_profile)
 
+        studio_profile = (ROOT / "packaging/profiles/studio-gpu.toml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('id = "studio-gpu"', studio_profile)
+        self.assertIn('product = "dm-tactile-studio"', studio_profile)
+        self.assertIn(
+            'required_calibrations = ["mechanical", "tactile"]',
+            studio_profile,
+        )
+        self.assertIn("requires_tactile = true", studio_profile)
+        self.assertIn("requires_gpu = true", studio_profile)
+
+    def test_studio_delivery_does_not_require_the_source_checkout(self):
+        rust_shell = (
+            ROOT / "apps/tactile_studio/src-tauri/src/lib.rs"
+        ).read_text(encoding="utf-8")
+        deb_builder = (ROOT / "packaging/build_studio_deb.py").read_text(
+            encoding="utf-8"
+        )
+        launcher = (ROOT / "packaging/studio_launcher.sh").read_text(
+            encoding="utf-8"
+        )
+        assembler = (
+            ROOT / "packaging/assemble_studio_delivery.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("DM_TACTILE_STUDIO_ROOT", rust_shell)
+        self.assertIn('Path("usr/lib/dm-tactile-studio")', deb_builder)
+        self.assertIn("stage_python_sidecar", deb_builder)
+        self.assertIn('studio_root="/usr/lib/dm-tactile-studio"', launcher)
+        self.assertIn("DM_TACTILE_STUDIO_PYTHON", launcher)
+        self.assertIn("dm-tactile-studio", assembler)
+        self.assertNotIn('ROOT / "gripper_calibration.json"', assembler)
+        self.assertNotIn('ROOT / "tactile_control.json"', assembler)
+
     def test_delivery_captures_git_state_before_creating_staging_directory(self):
         assembler = (ROOT / "packaging/assemble_delivery.py").read_text(
             encoding="utf-8"

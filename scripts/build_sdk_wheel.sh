@@ -15,9 +15,9 @@ if [[ "${python_version}" != "3.10" ]]; then
     exit 1
 fi
 
-${python_bin} -c 'import Cython, wheel' 2>/dev/null || {
+${python_bin} -c 'import Cython, wheel, sys; __import__("tomllib" if sys.version_info >= (3, 11) else "tomli")' 2>/dev/null || {
     echo "Missing build tools. Install them with:" >&2
-    echo "  ${python_bin} -m pip install 'Cython>=3,<4' 'wheel>=0.40'" >&2
+    echo "  ${python_bin} -m pip install 'Cython>=3,<4' 'wheel>=0.40' 'tomli>=2,<3'" >&2
     exit 1
 }
 

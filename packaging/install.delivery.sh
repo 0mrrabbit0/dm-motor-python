@@ -5,10 +5,11 @@ delivery_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 environment_name="${DM_GRIPPER_ENV:-dm_xense}"
 wheel_path="${delivery_root}/packages/dm_gripper_sdk-@SDK_VERSION@-cp310-cp310-linux_x86_64.whl"
 runtime_lock="${delivery_root}/requirements/tactile-runtime.lock"
-activation_script="${delivery_root}/runtime/activate.d/dm-gripper-sdk.sh"
-deactivation_script="${delivery_root}/runtime/deactivate.d/dm-gripper-sdk.sh"
+activation_script="${delivery_root}/runtime/activate.sh"
+deactivation_script="${delivery_root}/runtime/deactivate.sh"
 pip_cache="${TMPDIR:-/tmp}/dm-gripper-sdk-pip-${UID}"
 minimum_driver="580.159.03"
+studio_package=""
 
 find_conda() {
     local candidate
@@ -56,6 +57,15 @@ fi
 if [[ ! -f "${activation_script}" || ! -f "${deactivation_script}" ]]; then
     echo "The delivery package is incomplete; Conda activation scripts are missing." >&2
     exit 1
+fi
+
+studio_packages=("${delivery_root}"/packages/dm-tactile-studio_*_amd64.deb)
+if [[ -e "${studio_packages[0]}" ]]; then
+    if [[ "${#studio_packages[@]}" -ne 1 ]]; then
+        echo "The delivery package must contain exactly one Studio Debian package." >&2
+        exit 1
+    fi
+    studio_package="${studio_packages[0]}"
 fi
 
 if ! conda_bin="$(find_conda)"; then
@@ -221,9 +231,38 @@ PY
     /usr/bin/env LD_LIBRARY_PATH="${runtime_library_path}" \
     "${environment_prefix}/bin/nvcc" --version | grep "release 12.9"
 
+if [[ -n "${studio_package}" ]]; then
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "sudo is required to install the Studio desktop package." >&2
+        exit 1
+    fi
+    apt_stage="$(mktemp -d "${TMPDIR:-/tmp}/dm-tactile-studio-apt.XXXXXX")"
+    trap 'rm -rf "${apt_stage}"' EXIT
+    install -m 0644 "${studio_package}" "${apt_stage}/"
+    echo "Installing the DM Tactile Studio desktop application ..."
+    sudo apt install --yes "${apt_stage}/$(basename "${studio_package}")"
+    [[ -x /usr/bin/dm-tactile-studio ]] || {
+        echo "Studio launcher was not installed at /usr/bin/dm-tactile-studio." >&2
+        exit 1
+    }
+    [[ -f /usr/lib/dm-tactile-studio/apps/tactile_studio/launch.py ]] || {
+        echo "Studio Python sidecar is missing after package installation." >&2
+        exit 1
+    }
+    run_python -c \
+        'import sys; sys.path.insert(0, "/usr/lib/dm-tactile-studio"); from apps.tactile_studio.backend.dm_gripper_studio import StudioBackendConfig; print("[OK] Studio Python sidecar")'
+    rm -rf "${apt_stage}"
+    trap - EXIT
+fi
+
 echo
 echo "Installation complete: Conda environment ${environment_name}"
-echo "Run without activation:"
-echo "  ./run.sh examples/07_direct_tactile_force_grasp.py --config configs/tactile_control.json --force 0.30 --timeout 30"
-echo "Or activate once:"
-echo "  conda activate ${environment_name}"
+if [[ -n "${studio_package}" ]]; then
+    echo "Launch DM Tactile Studio from the application menu or run:"
+    echo "  dm-tactile-studio"
+else
+    echo "Run without activation:"
+    echo "  ./run.sh examples/07_direct_tactile_force_grasp.py --config configs/tactile_control.json --force 0.30 --timeout 30"
+    echo "Or activate once:"
+    echo "  conda activate ${environment_name}"
+fi

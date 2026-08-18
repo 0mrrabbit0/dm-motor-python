@@ -36,3 +36,6 @@ tactile_control.json.bak-*
 delivery/dm-gripper-sdk-*/
 delivery/dm-gripper-sdk-*.tar.gz
 delivery/dm-gripper-sdk-*.tar.gz.sha256
+delivery/dm-tactile-studio-*/
+delivery/dm-tactile-studio-*.tar.gz
+delivery/dm-tactile-studio-*.tar.gz.sha256
